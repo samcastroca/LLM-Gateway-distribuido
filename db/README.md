@@ -86,6 +86,38 @@ Las pruebas viven en [`scripts/`](../scripts/README.md):
 - `explicar_sentencias.py`: el `EXPLAIN (ANALYZE, DIST)` de cada sentencia.
 - `flujo.py`: la implementación de referencia con los reintentos.
 
+## Consultas del dashboard: `queries/dashboard/`
+
+Las usa el panel de Streamlit (#17), con parámetros de psycopg (`%(nombre)s`). Cada archivo empieza
+diciendo qué devuelve, con sus parámetros y sus columnas. Ninguna lee `request_payloads`.
+
+| Archivo | Qué muestra | Parámetros |
+|---|---|---|
+| `gasto.sql` | gasto de cada equipo en el período frente a su presupuesto | `period` |
+| `peticiones.sql` | peticiones por ventana de tiempo, por estado (con su código HTTP) y por proveedor | `minutos`, `paso_s`, `team_id` |
+| `latencia.sql` | p50 y p95 de las exitosas por ventana, por proveedor y en total | `minutos`, `paso_s`, `team_id` |
+| `errores.sql` | 200, 429, 502, en curso y no cerradas por ventana, con sus porcentajes | `minutos`, `paso_s`, `no_cerrada_s`, `team_id` |
+| `nodos.sql` | estado de cada nodo (`vivo`, `sin respuesta`, `caído`), con sus líderes y réplicas | ninguno |
+| `tablets.sql` | líder y réplicas de cada tablet | ninguno |
+
+Con `team_id` en `NULL` se ven todos los equipos. Peticiones por minuto de la última hora:
+`minutos = 60` y `paso_s = 60`.
+
+```python
+sql = Path("db/queries/dashboard/peticiones.sql").read_text(encoding="utf-8")
+filas = conn.execute(sql, {"minutos": 60, "paso_s": 60, "team_id": None}).fetchall()
+```
+
+El dashboard debe tener en cuenta tres cosas, medidas en
+[`docs/modelo-datos.md`](../docs/modelo-datos.md#consultas-del-dashboard-15):
+
+- El 503 no queda en la base. Si ocurre en el cierre, la petición aparece como `no_cerradas` en
+  `errores.sql`.
+- Con un nodo apagado, `nodos.sql` tarda unos 5 s hasta que el master lo da por muerto.
+- Al caer un nodo, la conexión del dashboard puede cortarse una vez: hay que reconectar.
+
+Planes de las series: `uv run --directory scripts explicar_sentencias.py --dashboard`.
+
 ## Qué crea
 
 | Tabla | PK | Tablets | Contenido |

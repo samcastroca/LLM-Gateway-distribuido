@@ -95,7 +95,12 @@ deshace. Sale con `1` si alguna recorre una tabla completa (`Seq Scan`).
 ```bash
 uv run --directory scripts explicar_sentencias.py --nueva   # tablas diminutas: el caso de la demo
 uv run --directory scripts explicar_sentencias.py           # con los datos de prueba_concurrencia
+uv run --directory scripts explicar_sentencias.py --dashboard   # series de tiempo del dashboard
 ```
+
+Con `--dashboard` explica `peticiones.sql`, `latencia.sql` y `errores.sql` de
+[`db/queries/dashboard/`](../db/queries/dashboard/), de todos los equipos y de uno. Sale con `1` si
+alguna no se resuelve solo con el índice `request_logs_created_at_idx` (`Index Only Scan`).
 
 ## Tests
 
@@ -113,6 +118,8 @@ la borran al terminar. Cubren:
 - el límite exacto del presupuesto;
 - la idempotencia de cada paso;
 - la atomicidad del cierre, cuando falla el payload y cuando se cierra la conexión a mitad;
-- una carrera de 50 conexiones.
+- una carrera de 50 conexiones;
+- las consultas del dashboard (`test_dashboard.py`), contra peticiones con fechas conocidas: cada
+  resultado se compara con el calculado en Python, y se revisa el plan de las series.
 
 En el CI corren solo los unitarios, porque allí no hay clúster.

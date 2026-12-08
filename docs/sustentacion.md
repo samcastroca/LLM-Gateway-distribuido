@@ -38,6 +38,10 @@ proyecto, cada vez que una revisión de PR deja una duda.
 - ¿Cuánto se detienen las escrituras al apagar un nodo y por qué tardan más que una
   escritura suelta?
 - ¿Cómo se demuestra que el cierre es atómico?
+- ¿Por qué las series del dashboard leen solo el índice de fechas y nunca `request_payloads`?
+- ¿Cuánto tarda el dashboard en mostrar un nodo apagado, y por qué pasa primero por
+  «sin respuesta» y después por «caído»?
+- ¿Por qué el dashboard no puede contar los 503 en la base?
 
 ## Registro de ensayos
 

@@ -178,7 +178,8 @@ latency_ms, cost)`:
 
 - Sirve a las series de tiempo del dashboard (#15): peticiones por minuto, latencia y errores de la
   última hora, de todos los equipos o de uno (el filtro por equipo se evalúa sobre el índice). Las
-  dos formas se resuelven con un `Index Only Scan`, sin leer la tabla.
+  dos formas se resuelven con un `Index Only Scan`, sin leer la tabla (comprobado en
+  [#15](#consultas-del-dashboard-15)).
 - Es por rango (`DESC`) y no por `HASH`, porque un índice hash no sirve para rangos de fechas.
 - Costo: cada reserva escribe también una entrada del índice, y el cierre la actualiza (cambian
   columnas incluidas). Como las fechas crecen siempre, las escrituras caen en el último tablet del
@@ -188,6 +189,47 @@ latency_ms, cost)`:
   complejas.
 - No hay índice `(team_id, created_at)`: concentraría todas las escrituras de un equipo en un
   mismo tablet, justo lo que evita la PK por `request_id`.
+
+### Consultas del dashboard (#15)
+
+Viven en [`db/queries/dashboard/`](../db/queries/dashboard/). Cada archivo dice qué devuelve, sus
+parámetros y sus columnas; la lista está en [`db/README.md`](../db/README.md#consultas-del-dashboard-queriesdashboard).
+
+- **Ninguna lee `request_payloads`** (fragmentación vertical). Un test lo comprueba.
+- **Las series de tiempo leen solo el índice.** `peticiones.sql`, `latencia.sql` y `errores.sql`
+  se resuelven con un `Index Only Scan` de `request_logs_created_at_idx`. La ventana
+  (`created_at >= now() - ...`) es el rango del índice, y el filtro por equipo se evalúa en el
+  almacenamiento (`Storage Filter`). Llevan un hint, como las sentencias del flujo.
+- **Lo que cuestan.** Con 3702 peticiones en la última hora, cada una tardó entre 5 y 11 ms. El
+  costo crece con las filas de la ventana: con la carga de #20 (cientos por segundo), una hora
+  son cientos de miles de entradas. Si el panel se vuelve lento, se acorta la ventana o se
+  espacia el refresco.
+- `gasto.sql` recorre `teams` y `team_usage` completas a propósito: tienen una fila por equipo.
+
+**Estado de los nodos.** Medido con `docker stop yb-node-2`:
+
+| Fuente | Cuándo refleja el nodo apagado | Cuánto tarda mientras el nodo no responde |
+|---|---|---|
+| `yb_tablet_metadata` (líder y réplicas de cada tablet) | al instante: el nodo queda con 0 líderes | 0.01 s |
+| `yb_servers_metrics` | al instante: `status = 'ERROR'` | unos 5 s, hasta que vence la llamada al nodo |
+| `yb_servers()` | a los 60 s deja de listarlo: el master lo da por muerto tras 60 s sin latidos | 0.03 s |
+| API HTTP del master (`:7000/api/v1/tablet-servers`) | `ALIVE` con 0 líderes hasta los 60 s; después `DEAD` | 1.5 s |
+
+`nodos.sql` combina las tres primeras fuentes:
+- el nodo apagado pasa a `sin respuesta` al instante;
+- a los 60 s pasa a `caído`;
+- unos 4 s después de encenderlo vuelve a `vivo`, con sus líderes.
+
+La API HTTP del master no agrega nada, así que el dashboard no la necesita. Mientras el nodo no
+responde, la consulta tarda unos 5 s. Además, la conexión del dashboard puede cortarse una vez
+cuando cae el nodo al que la mandó HAProxy.
+
+**El 503 no queda en la base.** Cuando el gateway responde 503, es porque la base no respondió:
+
+- **Antes de la reserva:** no queda ninguna fila. Solo se ve en las respuestas del gateway.
+- **En el cierre:** la petición queda en `reserved`. `errores.sql` la cuenta como `no_cerradas`
+  cuando pasa de `no_cerrada_s` segundos, junto con las de una instancia que se cayó a mitad de
+  una petición.
 
 ### Revisión con datos reales (#11)
 
@@ -529,6 +571,7 @@ Al final de una prueba sin reservas abiertas, la primera igualdad se reduce a la
 
 | Decisión | Por qué |
 |---|---|
+| El estado de los nodos se lee por SQL (`yb_servers()`, `yb_servers_metrics`, `yb_tablet_metadata`), sin la API HTTP del master | El dashboard usa una sola conexión, la misma de las demás consultas. La API del master no detecta antes un nodo apagado (tarda los mismos 60 s) y solo agrega otro puerto que exponer ([medido en #15](#consultas-del-dashboard-15)). |
 | `budget` vive en `team_usage`, por período (`teams.monthly_budget` es el valor con que se abre cada mes) | La reserva compara y descuenta en **la misma fila**, así que el bloqueo de esa fila serializa las reservas concurrentes. Si el presupuesto se leyera de `teams`, la reserva tocaría otra fila sin bloquearla. Además, cada mes conserva su presupuesto. |
 | `period` = primer día del mes (UTC), calculado por el gateway una vez por petición | Reserva, cierre y liberación caen en la misma fila aunque la petición cruce el cambio de mes. |
 | Dinero en `NUMERIC(20,12)` USD y precios por millón de tokens en `NUMERIC(12,6)` | Es exacto y no redondea nunca (ver [Convenciones](#convenciones)). Con microdólares en `BIGINT` no se puede representar un token de un modelo barato: 1 token a 0.075 USD/M son 0.075 µUSD. |
