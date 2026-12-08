@@ -1,0 +1,13 @@
+# Tema claro: la paleta de los gráficos está validada contra la superficie clara.
+[theme]
+base = "light"
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Solo lo necesario para mirar el panel: sin botón de despliegue ni menú de desarrollo.
+toolbarMode = "viewer"

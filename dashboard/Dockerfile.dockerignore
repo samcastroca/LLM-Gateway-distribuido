@@ -1,0 +1,9 @@
+# Contexto de build: la raíz del repo (ver docker-compose.yml). Solo entra lo que usa el dashboard.
+*
+!dashboard
+!db/queries/dashboard
+dashboard/.venv
+dashboard/**/__pycache__
+dashboard/.pytest_cache
+dashboard/.ruff_cache
+dashboard/tests

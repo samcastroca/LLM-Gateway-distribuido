@@ -156,6 +156,31 @@ services:
       timeout: 3s
       retries: 3
 
+  # --- Dashboard en Streamlit (issue #17): estado del clúster, tráfico, latencia y gasto ---
+  dashboard:
+    build:
+      context: .  # la raíz: la imagen incluye db/queries/dashboard/
+      dockerfile: dashboard/Dockerfile
+    image: llm-gateway/dashboard:local
+    container_name: dashboard
+    restart: unless-stopped
+    depends_on: [haproxy]
+    environment:
+      DB_HOST: ${DB_HOST:-haproxy}
+      DB_PORT: ${DB_PORT:-5433}
+      DB_NAME: ${DB_NAME:-yugabyte}
+      DB_USER: ${DB_USER:-yugabyte}
+      DB_PASSWORD: ${DB_PASSWORD:-yugabyte}
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8501}:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 3s
+
 volumes:
   yb-node-1-data:
   yb-node-2-data:

@@ -50,7 +50,8 @@ Se agregan aquí cuando el issue que los crea se fusiona.
 - Python: `uv` con un `pyproject.toml` por servicio; dentro del servicio, `uv run pytest` y
   `uv run ruff check . && uv run ruff format --check .`.
 - En Windows: `PYTHONUTF8=1 python ...` (con `python`, no `python3`).
-- Sistema completo: `docker compose up -d --build --wait` (3 nodos, HAProxy, dos gateways y Nginx);
+- Sistema completo: `docker compose up -d --build --wait` (3 nodos, HAProxy, dos gateways, Nginx y
+  dashboard en <http://localhost:8501>);
   `docker compose down -v` borra los datos. Estado: `docker exec yb-node-1 bin/yb-admin -master_addresses
   yb-node-1:7100,yb-node-2:7100,yb-node-3:7100 list_all_tablet_servers`. SQL en un nodo:
   `docker exec -it yb-node-1 bin/ysqlsh -h yb-node-1`. Más en `infra/yugabyte/README.md`.
@@ -82,6 +83,8 @@ Se agregan aquí cuando el issue que los crea se fusiona.
 - Gateway: API compatible con OpenAI en `http://localhost:8080/v1` vía Nginx. Alias `chat-default`
   (Gemini → Ollama → mock), `gemini`, `ollama` y `mock`; ejemplo con el SDK `openai` en `README.md`.
   Ollama corre en el host: `ollama serve` y `ollama pull llama3.2:1b`. Gemini: `GEMINI_API_KEY` en `.env`.
+- Dashboard (#17): `uv run pytest` en `dashboard/`; `DASHBOARD_TEST_DB_PORT=15433 uv run pytest` también
+  contra el clúster. Usa `db/queries/dashboard/` tal cual (sin SQL propio). Detalle en `dashboard/README.md`.
 
 ## Cómo se trabaja
 

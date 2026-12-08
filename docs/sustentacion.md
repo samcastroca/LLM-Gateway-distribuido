@@ -13,6 +13,8 @@ Cada uno debe poder responder las del frente que **no** desarrolló. Se agregan 
 proyecto, cada vez que una revisión de PR deja una duda.
 
 - ¿Por qué la reserva no puede ser un `SELECT` seguido de un `UPDATE`?
+- En el dashboard, ¿qué significa un hueco en las barras de tráfico y por qué la latencia sube justo
+  después? ¿Qué son las peticiones «sin cerrar» y por qué no son dinero perdido?
 - ¿Qué pasa con una tablet cuyo líder estaba en el nodo que se apagó?
 - ¿Por qué el sistema es CP y no AP? ¿Qué ve un cliente cuando caen dos nodos?
 - ¿Por qué `request_logs` se fragmenta por `request_id` y no por equipo?
