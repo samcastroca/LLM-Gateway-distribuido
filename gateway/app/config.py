@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     # /health responde 503 en este tiempo en lugar de quedarse colgado.
     db_connect_timeout: float = 2.0
     gateway_instance: str = "gateway-local"
+    # Límite de tokens de salida si el cliente no envía ninguno, y máximo aceptado (contrato)
+    default_max_tokens: int = Field(512, gt=0)
+    max_tokens_limit: int = Field(4096, gt=0)
     # Proveedor simulado (pruebas de carga)
     mock_latency_ms: int = Field(200, ge=0)
     mock_error_rate: float = Field(0.0, ge=0, le=1)

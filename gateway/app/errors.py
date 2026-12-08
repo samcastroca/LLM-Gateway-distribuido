@@ -3,6 +3,7 @@
 import uuid
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.config import get_settings
@@ -35,6 +36,29 @@ def invalid_api_key() -> APIError:
         "invalid_api_key",
         "API key inválida o ausente.",
         headers={"x-should-retry": "false"},
+    )
+
+
+def invalid_request(code: str, message: str, param: str | None) -> APIError:
+    """400: petición que no cumple el contrato (no se cobra ni se registra)."""
+    return APIError(400, "invalid_request_error", code, message, param, {"x-should-retry": "false"})
+
+
+def model_not_found(alias: str) -> APIError:
+    return APIError(
+        404,
+        "invalid_request_error",
+        "model_not_found",
+        f"El modelo '{alias}' no existe. Consulte GET /v1/models.",
+        "model",
+        {"x-should-retry": "false"},
+    )
+
+
+def all_providers_failed() -> APIError:
+    # Sin x-should-retry: el SDK aplica su política por defecto para un 5xx.
+    return APIError(
+        502, "api_error", "all_providers_failed", "Ningún proveedor pudo responder la petición."
     )
 
 
@@ -71,3 +95,13 @@ def configure_api(app: FastAPI) -> None:
             }
         }
         return JSONResponse(body, status_code=exc.status, headers=exc.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError):
+        # FastAPI respondería 422; el contrato pide 400 invalid_request con el campo en `param`.
+        first = exc.errors()[0]
+        loc = [str(part) for part in first["loc"] if part != "body"]
+        error = invalid_request(
+            "invalid_request", f"Petición inválida: {first['msg']}.", ".".join(loc) or None
+        )
+        return await api_error_handler(request, error)

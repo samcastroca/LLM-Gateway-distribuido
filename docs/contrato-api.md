@@ -169,7 +169,7 @@ Formato de error de OpenAI, con el `X-Request-Id` también en el mensaje para fa
 | 400 | `invalid_request_error` | `invalid_request` | campo | JSON inválido, falta `model`/`messages`, `role` o `content` inválidos | `false` |
 | 400 | `invalid_request_error` | `stream_not_supported` | `stream` | `stream: true` | `false` |
 | 400 | `invalid_request_error` | `unsupported_parameter` | campo | `n > 1`, `tools`, `functions` y similares | `false` |
-| 400 | `invalid_request_error` | `max_tokens_too_large` | `max_completion_tokens` | límite de salida > `MAX_TOKENS_LIMIT` | `false` |
+| 400 | `invalid_request_error` | `max_tokens_too_large` | el campo enviado (`max_completion_tokens` o `max_tokens`) | límite de salida > `MAX_TOKENS_LIMIT` | `false` |
 | 401 | `authentication_error` | `invalid_api_key` | `null` | falta la clave, no existe o está revocada (mismo mensaje en los tres casos) | `false` |
 | 404 | `invalid_request_error` | `model_not_found` | `model` | alias desconocido | `false` |
 | 429 | `insufficient_quota` | `budget_exceeded` | `null` | la reserva atómica no actualizó ninguna fila | `false` |
