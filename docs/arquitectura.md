@@ -26,17 +26,18 @@ sequenceDiagram
     participant LLM as Proveedor
     App->>Nginx: POST /v1/chat/completions (Bearer key)
     Nginx->>GW: a cualquier instancia
-    GW->>DB: buscar hash(key) en api_keys
-    GW->>DB: UPDATE team_usage ... WHERE spent + est <= budget RETURNING
+    GW->>DB: buscar sha256(key) en api_keys
+    GW->>DB: reserva en una sentencia: UPDATE team_usage ... WHERE spent + est <= budget, y log en reserved
     alt 0 filas
+        GW->>DB: log rejected_budget
         GW-->>App: 429 presupuesto insuficiente
     end
     GW->>LLM: petición (si falla, siguiente proveedor)
     alt todos fallan
-        GW->>DB: liberar reserva
+        GW->>DB: liberar: log provider_error y spent menos lo estimado
         GW-->>App: 502
     end
-    GW->>DB: BEGIN; ajustar reserva; INSERT request_logs; INSERT request_payloads; COMMIT
+    GW->>DB: transacción de cierre: log success, ajuste de spent, INSERT request_payloads
     GW-->>App: respuesta formato OpenAI
 ```
 

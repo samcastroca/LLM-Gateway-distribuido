@@ -96,14 +96,17 @@ de los ejemplos son ilustrativos; los definitivos salen de #8 y #16.
 
 ## Regla de costo
 
-Decide el 429, así que es parte del contrato. Precios por token de `model_prices`.
+Decide el 429, así que es parte del contrato. Los precios salen de `model_prices`, en **USD por
+millón de tokens** (`input_usd_per_mtok`, `output_usd_per_mtok`). Se calcula con `decimal.Decimal`,
+nunca con `float`: el resultado tiene exactamente 12 decimales, la escala de `spent`
+([`modelo-datos.md`](modelo-datos.md#convenciones)).
 
 **Reserva (antes de llamar al proveedor):**
 
 ```
 tokens_entrada_max = Σ por mensaje (bytes_utf8(role) + bytes_utf8(content) + MESSAGE_OVERHEAD_TOKENS)
-costo_estimado     = tokens_entrada_max × max(precio_entrada de la cadena)
-                   + limite_salida      × max(precio_salida de la cadena)
+costo_estimado     = ( tokens_entrada_max × max(input_usd_per_mtok de la cadena)
+                     + limite_salida      × max(output_usd_per_mtok de la cadena) ) / 1 000 000
 ```
 
 - En los tokenizers de los LLM actuales (BPE, SentencePiece) cada token de texto cubre al menos un
@@ -114,8 +117,14 @@ costo_estimado     = tokens_entrada_max × max(precio_entrada de la cadena)
 - Como el límite de salida siempre se reenvía, el costo real nunca supera el estimado, y el cierre
   nunca deja `spent` por encima del presupuesto.
 
-**Cierre (con la respuesta):** `costo_real = usage.prompt_tokens × precio_entrada + usage.completion_tokens × precio_salida`
-del modelo que respondió; se ajusta `spent` con `costo_real − costo_estimado`.
+**Cierre (con la respuesta):**
+
+```
+costo_real = ( usage.prompt_tokens     × input_usd_per_mtok
+             + usage.completion_tokens × output_usd_per_mtok ) / 1 000 000
+```
+
+con los precios del modelo que respondió; se ajusta `spent` con `costo_real − costo_estimado`.
 
 ## `GET /v1/models`
 
@@ -165,7 +174,7 @@ Formato de error de OpenAI, con el `X-Request-Id` también en el mensaje para fa
 | 404 | `invalid_request_error` | `model_not_found` | `model` | alias desconocido | `false` |
 | 429 | `insufficient_quota` | `budget_exceeded` | `null` | la reserva atómica no actualizó ninguna fila | `false` |
 | 502 | `api_error` | `all_providers_failed` | `null` | todos los proveedores de la cadena fallaron; la reserva se liberó | (sin cabecera) |
-| 503 | `service_unavailable_error` | `database_unavailable` | `null` | la base no responde tras los reintentos (sin quórum): **fail closed**, no se cobra ni se llama al proveedor | `true`, con `Retry-After: 2` |
+| 503 | `service_unavailable_error` | `database_unavailable` | `null` | la base no responde tras los reintentos (sin quórum): **fail closed**. Si falla antes de la reserva, no se cobra ni se llama al proveedor; si falla en el cierre, la respuesta del proveedor no se entrega y la reserva queda retenida | `true`, con `Retry-After: 2` |
 
 **Por qué `x-should-retry`:** el SDK de OpenAI reintenta por su cuenta los 429 y los 5xx, salvo que
 la respuesta diga `x-should-retry: false`. Un 429 por presupuesto no se arregla reintentando, así que
@@ -176,14 +185,15 @@ se marca `false`; el 503 sí puede resolverse cuando el clúster recupera la may
 
 | Resultado | `request_logs` | `request_payloads` | Efecto en `spent` |
 |---|---|---|---|
-| 200 | sí, estado `success`, con costo real | sí | `+ costo_real` |
-| 502 | sí, estado `provider_error`, costo 0 | no | ninguno (reserva liberada) |
+| 200 | sí: la reserva lo crea en `reserved` y el cierre lo pasa a `success`, con costo real | sí | `+ costo_real` |
+| 502 | sí: pasa de `reserved` a `provider_error`, costo 0 | no | ninguno (reserva liberada) |
 | 429 | sí, estado `rejected_budget`, costo 0 | no | ninguno |
 | 400, 401, 404 | no | no | ninguno |
-| 503 | no (la base no está disponible) | no | ninguno |
+| 503 antes de la reserva | no (la base no está disponible) | no | ninguno |
+| 503 en el cierre | queda en `reserved` | no | `+ costo_estimado` (reserva retenida) |
 
-Los nombres de estado los fija #1 en [`modelo-datos.md`](modelo-datos.md); este contrato solo
-exige que distingan esos tres casos.
+Los estados, las sentencias de cada paso y las reglas de reintento están en
+[`modelo-datos.md`](modelo-datos.md) ([ADR 0004](adr/0004-reserva-con-registro.md)).
 
 ## Configuración
 

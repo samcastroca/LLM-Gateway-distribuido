@@ -21,6 +21,10 @@ proyecto, cada vez que una revisión de PR deja una duda.
 - ¿Por qué estimar la entrada en bytes y reenviar siempre el límite de salida garantiza que el
   cierre no exceda el presupuesto?
 - ¿Por qué el 429 lleva `x-should-retry: false` y el 503 `true`?
+- ¿Qué es un commit ambiguo y por qué la reserva deja el log en `reserved` en la misma sentencia?
+- ¿Por qué `budget` vive en `team_usage` y no solo en `teams`?
+- ¿Por qué `request_logs` no tiene clave foránea a `teams`?
+- ¿Por qué el dinero lleva 12 decimales y los precios van por millón de tokens?
 
 ## Registro de ensayos
 
