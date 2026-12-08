@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
+import httpx2
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 from psycopg_pool import AsyncConnectionPool
@@ -11,7 +12,7 @@ from psycopg_pool import AsyncConnectionPool
 from app.config import Settings, get_settings
 from app.db import create_pool, database_ok, get_pool
 from app.errors import configure_api
-from app.providers import MockProvider
+from app.providers import MockProvider, OpenAICompatibleProvider
 from app.v1 import router as v1_router
 
 
@@ -22,12 +23,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # wait=False: arranca aunque la base esté caída; fail closed se decide en cada petición.
     await pool.open(wait=False)
     app.state.pool = pool
+    http = httpx2.AsyncClient()  # compartido por los proveedores remotos
     app.state.providers = {
+        "gemini": OpenAICompatibleProvider(
+            "gemini",
+            settings.gemini_base_url,
+            client=http,
+            timeout=settings.gemini_timeout_s,
+            message_overhead=settings.message_overhead_tokens,
+            api_key=settings.gemini_api_key,
+            requires_key=True,
+        ),
+        "ollama": OpenAICompatibleProvider(
+            "ollama",
+            settings.ollama_base_url,
+            client=http,
+            timeout=settings.ollama_timeout_s,
+            message_overhead=settings.message_overhead_tokens,
+        ),
         "mock": MockProvider(settings.mock_latency_ms, settings.mock_error_rate),
     }
     try:
         yield
     finally:
+        await http.aclose()
         await pool.close()
 
 

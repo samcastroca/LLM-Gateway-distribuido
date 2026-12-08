@@ -101,6 +101,23 @@ print(respuesta.choices[0].message.content, respuesta.usage)
 Para probarlo sin instalar nada: `uv run --no-project --with openai python ejemplo.py`. Endpoints,
 errores y reglas de costo en [`docs/contrato-api.md`](docs/contrato-api.md).
 
+### Modelos reales: Ollama y Gemini
+
+| Alias | Responde |
+|---|---|
+| `chat-default` | Gemini; si falla, Ollama; si también falla, el mock |
+| `gemini` | solo Gemini (Google AI Studio) |
+| `ollama` | solo el modelo local de Ollama, sin costo |
+| `mock` | el proveedor simulado (pruebas de carga) |
+
+- **Ollama** corre en tu máquina, no en Compose: [instalarlo](https://ollama.com/download), dejar
+  `ollama serve` corriendo y descargar el modelo una vez con `ollama pull llama3.2:1b` (1.3 GB).
+  Las instancias lo alcanzan en `host.docker.internal:11434`. La primera petición carga el modelo
+  y puede tardar casi un minuto (`OLLAMA_TIMEOUT_S=60`); después, unos segundos.
+- **Gemini** necesita una clave de [Google AI Studio](https://aistudio.google.com/apikey) en
+  `GEMINI_API_KEY` dentro de `.env` (nunca en el repo). Sin clave, el eslabón de Gemini se salta y
+  `chat-default` responde con Ollama o el mock.
+
 ## Estado por etapa
 
 | Etapa | Contenido | Estado |

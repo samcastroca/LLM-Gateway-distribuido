@@ -257,3 +257,23 @@ def test_liberar_dos_veces_descuenta_una(base):
     assert base.one("SELECT status FROM request_logs WHERE request_id = %s", r.request_id) == (
         "provider_error",
     )
+
+
+# --- Cadena de conmutación (#16) -------------------------------------------------------------
+
+
+def test_chat_default_conmuta_hasta_el_mock(base, monkeypatch):
+    """Gemini sin clave y Ollama inalcanzable: responde el tercer eslabón y el log lo refleja."""
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:9/v1")  # puerto sin servicio
+    get_settings.cache_clear()
+    antes = base.spent()
+    response = post(base, model="chat-default")
+    assert response.status_code == 200, response.text
+    assert response.json()["model"] == "mock-1"
+    provider, attempts, alias, cost = base.one(
+        "SELECT provider, attempts, model_alias, cost FROM request_logs WHERE request_id = %s",
+        response.headers["X-Request-Id"],
+    )
+    assert (provider, attempts, alias) == ("mock", 3, "chat-default")
+    assert base.spent() - antes == cost  # se cobró con el precio del mock, que respondió

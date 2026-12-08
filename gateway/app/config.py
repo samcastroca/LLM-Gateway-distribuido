@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     max_tokens_limit: int = Field(4096, gt=0)
     # Tokens de plantilla por mensaje sumados a la estimación de entrada (regla de costo)
     message_overhead_tokens: int = Field(16, ge=0)
+    # Ollama local y Gemini (Google AI Studio), ambos con su API compatible con OpenAI
+    ollama_base_url: str = "http://host.docker.internal:11434/v1"
+    ollama_timeout_s: float = Field(60.0, gt=0)  # modelo en CPU: la primera carga es lenta
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    gemini_api_key: str = ""  # vacía: el eslabón de Gemini falla y la cadena sigue
+    gemini_timeout_s: float = Field(30.0, gt=0)
     # Proveedor simulado (pruebas de carga)
     mock_latency_ms: int = Field(200, ge=0)
     mock_error_rate: float = Field(0.0, ge=0, le=1)

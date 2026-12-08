@@ -97,7 +97,7 @@ lo reservado, y `spent` nunca pasa el presupuesto, ni siquiera por un momento.
 | Vuelve el nodo | Conserva sus datos por su volumen y se pone al día: HAProxy lo marca UP en ~4.5 s y queda sincronizado (sin tablets sub-replicadas y con líderes) en ~5 s ([medido en #18](pruebas.md#fallos-de-nodos-18)). Durante ~10 s hay menos peticiones por segundo, mientras los líderes vuelven a repartirse. | Nada. |
 | Caen 2 nodos | Se pierde la mayoría: no hay escrituras. El nodo que queda tampoco completa conexiones YSQL, así que HAProxy marca los tres DOWN y cierra al instante las conexiones nuevas. | Fail closed: reintenta hasta el plazo y responde 503 `database_unavailable` (29.5 s; `/health`, 503 en 4 s), sin cobrar ni registrar ([medido en #18](pruebas.md#fallos-de-nodos-18)). Al volver los nodos, el clúster queda sano en ~30 s. |
 | Cae una instancia del gateway | Las peticiones que ya estaba atendiendo terminan si la parada es ordenada (`docker stop`). | Nginx no puede conectar con ella y manda las conexiones nuevas a la otra; la deja fuera 5 s y vuelve a probar. Con tráfico concurrente, cero errores (medido en #14). Un POST que ya llegó a una instancia no se repite en la otra, para no cobrar dos veces. |
-| Falla un proveedor | — | Pasa al siguiente proveedor de la cadena. |
+| Falla un proveedor | Error de red, timeout (`OLLAMA_TIMEOUT_S`, `GEMINI_TIMEOUT_S`), HTTP distinto de 200 o sin clave. | Pasa al siguiente eslabón de la cadena del alias (`chat-default`: Gemini → Ollama → mock) con la misma reserva; cobra con el precio de quien respondió. Si todos fallan: libera la reserva y 502. Medido en #16: con la clave de Gemini inválida respondió Ollama (`attempts=2`); con Ollama apagado también, el mock (`attempts=3`). |
 
 ## Distribución de los datos
 

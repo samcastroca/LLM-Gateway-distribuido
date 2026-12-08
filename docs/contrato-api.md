@@ -34,7 +34,16 @@ pasa al siguiente de la cadena (#16).
 - Los precios son por **modelo real** y viven en `model_prices`.
 - La respuesta devuelve en `model` el modelo real que respondió; `request_logs` guarda el alias y
   el modelo real.
-- Para las pruebas de carga existe un alias cuya cadena es solo el mock (p. ej. `mock`).
+- Un eslabón falla si el proveedor da error de red, timeout, HTTP distinto de 200, una respuesta
+  sin texto o no tiene clave configurada. El log guarda en `attempts` cuántos eslabones se probaron
+  y, si todos fallan, en `error` un resumen de cada fallo (nunca la clave).
+
+| Alias | Cadena (proveedor / modelo de `model_prices`) | Uso |
+|---|---|---|
+| `chat-default` | `gemini/gemini-3.5-flash-lite` → `ollama/llama3.2:1b` → `mock/mock-1` | general: nube, local y simulado |
+| `gemini` | `gemini/gemini-3.5-flash-lite` | solo la nube |
+| `ollama` | `ollama/llama3.2:1b` | solo el modelo local, sin costo |
+| `mock` | `mock/mock-1` | pruebas de carga |
 
 ## `POST /v1/chat/completions`
 
@@ -125,6 +134,15 @@ costo_real = ( usage.prompt_tokens     × input_usd_per_mtok
 ```
 
 con los precios del modelo que respondió; se ajusta `spent` con `costo_real − costo_estimado`.
+
+Qué tokens se cobran:
+
+- **Salida**: `max(usage.completion_tokens, usage.total_tokens − usage.prompt_tokens)`. Algunos
+  proveedores no cuentan el razonamiento en `completion_tokens` pero sí en `total_tokens`; se
+  cobra lo que facturan. La respuesta al cliente informa esos mismos tokens en `usage`.
+- **Sin `usage`** en la respuesta del proveedor: se cobra la cota superior (entrada por bytes y
+  salida igual al límite) con el precio de ese modelo. Nunca supera lo reservado, y nunca se cobra
+  de menos.
 
 ## `GET /v1/models`
 
@@ -239,8 +257,15 @@ respuesta = client.chat.completions.create(
 print(respuesta.choices[0].message.content, respuesta.usage)
 ```
 
-## A verificar en la implementación
+## Medido con los proveedores reales (#16)
 
-- **Gemini y los tokens de razonamiento** (#16): comprobar que, en el endpoint compatible,
-  `max_completion_tokens` acota también los tokens de razonamiento facturados y que `usage` llega
-  siempre. Si no, ajustar la regla de costo en este contrato antes de integrar Gemini.
+- **Gemini** (`gemini-3.5-flash-lite`, endpoint compatible, diciembre de 2026): en 7 respuestas
+  `usage` llegó siempre, con `total_tokens = prompt_tokens + completion_tokens`, y la salida nunca
+  superó `max_tokens` (20 → 16 tokens y 80 → 76 tokens con `finish_reason=length`; sin recorte,
+  de 34 a 381). El razonamiento de Gemini 3 no se factura aparte del límite, así que la cota
+  superior se cumple. Si algún día `total_tokens` superara `prompt + completion`, la regla de
+  arriba lo cobra igual.
+- **Ollama** (`llama3.2:1b`): `usage` estándar; `max_tokens` se traduce a `num_predict`, que
+  también acota el razonamiento.
+- Gemini respondió una vez **503 `UNAVAILABLE`** («high demand»): es un fallo de proveedor y
+  `chat-default` pasa a Ollama.

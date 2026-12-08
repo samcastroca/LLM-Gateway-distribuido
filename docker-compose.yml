@@ -20,6 +20,8 @@ x-gateway: &gateway
     context: .  # la raíz: la imagen incluye db/queries/
     dockerfile: gateway/Dockerfile
   restart: unless-stopped
+  extra_hosts:
+    - "host.docker.internal:host-gateway"  # Ollama corre en el host
   environment: &gateway-env
     DB_HOST: ${DB_HOST:-haproxy}
     DB_PORT: ${DB_PORT:-5433}
@@ -32,6 +34,11 @@ x-gateway: &gateway
     DEFAULT_MAX_TOKENS: ${DEFAULT_MAX_TOKENS:-512}
     MAX_TOKENS_LIMIT: ${MAX_TOKENS_LIMIT:-4096}
     MESSAGE_OVERHEAD_TOKENS: ${MESSAGE_OVERHEAD_TOKENS:-16}
+    OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+    OLLAMA_TIMEOUT_S: ${OLLAMA_TIMEOUT_S:-60}
+    GEMINI_BASE_URL: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai/}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}  # en .env, nunca en el repo; vacía: Gemini se salta
+    GEMINI_TIMEOUT_S: ${GEMINI_TIMEOUT_S:-30}
     MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-200}
     MOCK_ERROR_RATE: ${MOCK_ERROR_RATE:-0.0}
   healthcheck:

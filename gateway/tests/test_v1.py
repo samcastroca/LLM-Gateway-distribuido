@@ -245,7 +245,7 @@ def test_models_lista_los_alias(client):
     assert response.status_code == 200
     data = response.json()
     assert data["object"] == "list"
-    assert [m["id"] for m in data["data"]] == ["mock"]
+    assert [m["id"] for m in data["data"]] == ["chat-default", "gemini", "ollama", "mock"]
     assert data["data"][0]["owned_by"] == "llm-gateway"
 
 
@@ -274,7 +274,7 @@ def test_sdk_openai_funciona_cambiando_solo_base_url(client):
     assert completion.choices[0].message.content == "simulada " * 4 + "simulada"
     assert completion.choices[0].finish_reason == "length"
     assert completion.usage.completion_tokens == 5
-    assert [m.id for m in sdk.models.list()] == ["mock"]
+    assert [m.id for m in sdk.models.list()] == ["chat-default", "gemini", "ollama", "mock"]
 
     with pytest.raises(openai.NotFoundError) as info:
         sdk.chat.completions.create(model="no-existe", messages=[{"role": "user", "content": "x"}])
