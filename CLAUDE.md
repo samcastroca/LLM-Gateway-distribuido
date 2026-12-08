@@ -67,7 +67,8 @@ Se agregan aquí cuando el issue que los crea se fusiona.
 - Concurrencia (#11): `uv run --directory scripts prueba_concurrencia.py reservas` (sin
   sobregasto) y `... ciclo --duracion 60 --apagar yb-node-2 --apagar-a 15 --encender-a 40`
   (flujo completo con un nodo caído). Planes: `uv run --directory scripts explicar_sentencias.py
-  --nueva`. Ambos usan bases propias, nunca la del sistema.
+  --nueva` (las series del dashboard, #15: `--dashboard`). Ambos usan bases propias, nunca la
+  del sistema.
 - Gateway en desarrollo: con `DB_HOST=yb-dev` en `.env`,
   `docker compose --profile dev up -d --build --wait yb-dev gateway` y `curl localhost:8080/health`.
   Se ejecuta en Docker, no con `uvicorn` en Windows (psycopg asíncrono no soporta su event loop).
