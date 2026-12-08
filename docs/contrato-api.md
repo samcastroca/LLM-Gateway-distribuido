@@ -1,34 +1,236 @@
 # Contrato de la API del gateway
 
-> **Estado: borrador.** Lo completa el issue #2 (@samcastroca) y lo aprueba @LuisCastillo04.
-> Después de aprobado, todo cambio de endpoint, campo o código de error pasa primero por aquí.
+> Contrato entre frentes (issue #2). Todo cambio de endpoint, campo, código de error o regla de
+> costo pasa primero por este archivo, en un PR que apruebe el otro integrante.
 
-El gateway imita la API de OpenAI: un cliente existente funciona cambiando solo `base_url` y usando
-la API key de su equipo.
+El gateway imita la API de Chat Completions de OpenAI: un cliente existente funciona cambiando solo
+`base_url` y usando la API key de su equipo. Implementa un subconjunto: respuestas completas de
+texto, sin streaming ni herramientas.
 
-## Endpoints
+## Generalidades
 
-| Método y ruta | Uso |
+| | |
 |---|---|
-| `POST /v1/chat/completions` | petición de chat, sin streaming |
-| `GET /v1/models` | modelos disponibles (de `model_prices`) |
-| `GET /health` | estado de la instancia y de la conexión a la base |
+| URL base | `http://localhost:${GATEWAY_PORT}/v1` (entrada por Nginx) |
+| Autenticación | `Authorization: Bearer <api_key>` en todo `/v1/*` |
+| Formato | JSON en petición y respuesta |
+| Streaming | no soportado |
 
-Autenticación: `Authorization: Bearer <api_key>`.
+Cabeceras de respuesta, en **toda** respuesta de `/v1/*` (también en los errores):
+
+| Cabecera | Valor |
+|---|---|
+| `X-Request-Id` | UUID de la petición. Es `request_logs.request_id` y aparece en el `id` de la respuesta. |
+| `X-Gateway-Instance` | instancia que atendió (`gateway-1`, `gateway-2`), valor de `GATEWAY_INSTANCE`. |
+
+## Modelos: alias lógicos
+
+El cliente no pide un modelo de un proveedor sino un **alias** (p. ej. `chat-default`). Cada alias
+tiene una cadena ordenada de modelos reales en distintos proveedores, p. ej.
+`chat-default → gemini (nube) → llama local (Ollama) → mock`. Si un proveedor falla, el gateway
+pasa al siguiente de la cadena (#16).
+
+- Los alias y sus cadenas son configuración del gateway.
+- Los precios son por **modelo real** y viven en `model_prices`.
+- La respuesta devuelve en `model` el modelo real que respondió; `request_logs` guarda el alias y
+  el modelo real.
+- Para las pruebas de carga existe un alias cuya cadena es solo el mock (p. ej. `mock`).
+
+## `POST /v1/chat/completions`
+
+### Petición
+
+| Campo | Tipo | Regla |
+|---|---|---|
+| `model` | string | **Obligatorio.** Alias. Desconocido → 404 `model_not_found`. |
+| `messages` | array | **Obligatorio**, no vacío. Cada elemento: `role` ∈ `system`, `user`, `assistant`; `content` string. |
+| `max_completion_tokens` | entero > 0 | Límite de tokens de salida. Si vienen este y `max_tokens`, manda este. |
+| `max_tokens` | entero > 0 | Nombre antiguo del anterior; se acepta por compatibilidad. |
+| `temperature`, `top_p` | número | Se reenvían al proveedor. |
+| `stop` | string o array | Se reenvía al proveedor. |
+| `stream` | booleano | `true` → 400 `stream_not_supported`. `false` o ausente: normal. |
+| `n` | entero | Mayor que 1 → 400 `unsupported_parameter`. |
+| `tools`, `tool_choice`, `functions`, `function_call` | — | Presentes → 400 `unsupported_parameter`. |
+
+- **Límite efectivo de salida**: `max_completion_tokens` → `max_tokens` → `DEFAULT_MAX_TOKENS`.
+  Si supera `MAX_TOKENS_LIMIT` → 400 `max_tokens_too_large`. El gateway **siempre** envía este límite
+  al proveedor, aunque el cliente no lo haya mandado.
+- `content` que no sea string (imágenes, partes múltiples) → 400 `invalid_request`.
+- Los campos que no aparecen en la tabla se ignoran (el SDK de OpenAI envía campos adicionales).
+
+```json
+{
+  "model": "chat-default",
+  "messages": [
+    {"role": "system", "content": "Eres un asistente conciso."},
+    {"role": "user", "content": "¿Qué es Raft?"}
+  ],
+  "max_completion_tokens": 200,
+  "temperature": 0.2
+}
+```
+
+### Respuesta 200
+
+Objeto `chat.completion` de OpenAI. `id` es `chatcmpl-` seguido del `X-Request-Id`.
+
+```json
+{
+  "id": "chatcmpl-3f2b8c1e-9a4d-4e7b-8c55-1d2e3f4a5b6c",
+  "object": "chat.completion",
+  "created": 1796688000,
+  "model": "gemini-flash-real",
+  "choices": [
+    {
+      "index": 0,
+      "message": {"role": "assistant", "content": "Raft es un algoritmo de consenso..."},
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {"prompt_tokens": 24, "completion_tokens": 57, "total_tokens": 81}
+}
+```
+
+`finish_reason` es `stop` o `length` (se alcanzó el límite de salida). Los nombres de modelo reales
+de los ejemplos son ilustrativos; los definitivos salen de #8 y #16.
+
+## Regla de costo
+
+Decide el 429, así que es parte del contrato. Precios por token de `model_prices`.
+
+**Reserva (antes de llamar al proveedor):**
+
+```
+tokens_entrada_max = Σ por mensaje (bytes_utf8(role) + bytes_utf8(content) + MESSAGE_OVERHEAD_TOKENS)
+costo_estimado     = tokens_entrada_max × max(precio_entrada de la cadena)
+                   + limite_salida      × max(precio_salida de la cadena)
+```
+
+- En los tokenizers de los LLM actuales (BPE, SentencePiece) cada token de texto cubre al menos un
+  byte, así que `bytes_utf8` es una **cota superior** de los tokens de entrada sin depender del
+  tokenizer de cada proveedor. `MESSAGE_OVERHEAD_TOKENS` cubre los tokens especiales que agrega la
+  plantilla de chat por mensaje.
+- Se usa el precio **máximo** de la cadena porque no se sabe de antemano qué proveedor responderá.
+- Como el límite de salida siempre se reenvía, el costo real nunca supera el estimado, y el cierre
+  nunca deja `spent` por encima del presupuesto.
+
+**Cierre (con la respuesta):** `costo_real = usage.prompt_tokens × precio_entrada + usage.completion_tokens × precio_salida`
+del modelo que respondió; se ajusta `spent` con `costo_real − costo_estimado`.
+
+## `GET /v1/models`
+
+Lista los alias en el formato de OpenAI.
+
+```json
+{
+  "object": "list",
+  "data": [
+    {"id": "chat-default", "object": "model", "created": 1796688000, "owned_by": "llm-gateway"},
+    {"id": "mock", "object": "model", "created": 1796688000, "owned_by": "llm-gateway"}
+  ]
+}
+```
+
+## `GET /health`
+
+Sin autenticación y fuera de `/v1`. Comprueba la instancia y la base (`SELECT 1` vía HAProxy).
+
+| HTTP | Cuerpo |
+|---|---|
+| 200 | `{"status": "ok", "instance": "gateway-1", "database": "ok"}` |
+| 503 | `{"status": "degraded", "instance": "gateway-1", "database": "unavailable"}` |
 
 ## Errores
 
-Cuerpo con el formato de error de OpenAI: `{"error": {"message", "type", "code"}}`. El issue #2
-fija `type` y `code` de cada caso.
+Formato de error de OpenAI, con el `X-Request-Id` también en el mensaje para facilitar la búsqueda:
 
-| HTTP | Cuándo |
-|---|---|
-| 400 | petición inválida o `stream=true` |
-| 401 | falta la clave, no existe o está revocada |
-| 429 | la reserva no alcanza el presupuesto |
-| 502 | todos los proveedores fallaron |
-| 503 | la base no está disponible (sin quórum): fail closed |
+```json
+{
+  "error": {
+    "message": "El presupuesto del equipo no alcanza para esta petición (request_id 3f2b8c1e-...).",
+    "type": "insufficient_quota",
+    "param": null,
+    "code": "budget_exceeded"
+  }
+}
+```
 
-## Cabeceras de respuesta
+| HTTP | `type` | `code` | `param` | Cuándo | `x-should-retry` |
+|---|---|---|---|---|---|
+| 400 | `invalid_request_error` | `invalid_request` | campo | JSON inválido, falta `model`/`messages`, `role` o `content` inválidos | `false` |
+| 400 | `invalid_request_error` | `stream_not_supported` | `stream` | `stream: true` | `false` |
+| 400 | `invalid_request_error` | `unsupported_parameter` | campo | `n > 1`, `tools`, `functions` y similares | `false` |
+| 400 | `invalid_request_error` | `max_tokens_too_large` | `max_completion_tokens` | límite de salida > `MAX_TOKENS_LIMIT` | `false` |
+| 401 | `authentication_error` | `invalid_api_key` | `null` | falta la clave, no existe o está revocada (mismo mensaje en los tres casos) | `false` |
+| 404 | `invalid_request_error` | `model_not_found` | `model` | alias desconocido | `false` |
+| 429 | `insufficient_quota` | `budget_exceeded` | `null` | la reserva atómica no actualizó ninguna fila | `false` |
+| 502 | `api_error` | `all_providers_failed` | `null` | todos los proveedores de la cadena fallaron; la reserva se liberó | (sin cabecera) |
+| 503 | `service_unavailable_error` | `database_unavailable` | `null` | la base no responde tras los reintentos (sin quórum): **fail closed**, no se cobra ni se llama al proveedor | `true`, con `Retry-After: 2` |
 
-- `X-Gateway-Instance`: instancia que atendió (evidencia del balanceo, issue #14).
+**Por qué `x-should-retry`:** el SDK de OpenAI reintenta por su cuenta los 429 y los 5xx, salvo que
+la respuesta diga `x-should-retry: false`. Un 429 por presupuesto no se arregla reintentando, así que
+se marca `false`; el 503 sí puede resolverse cuando el clúster recupera la mayoría, así que se marca
+`true`.
+
+## Qué se registra
+
+| Resultado | `request_logs` | `request_payloads` | Efecto en `spent` |
+|---|---|---|---|
+| 200 | sí, estado `success`, con costo real | sí | `+ costo_real` |
+| 502 | sí, estado `provider_error`, costo 0 | no | ninguno (reserva liberada) |
+| 429 | sí, estado `rejected_budget`, costo 0 | no | ninguno |
+| 400, 401, 404 | no | no | ninguno |
+| 503 | no (la base no está disponible) | no | ninguno |
+
+Los nombres de estado los fija #1 en [`modelo-datos.md`](modelo-datos.md); este contrato solo
+exige que distingan esos tres casos.
+
+## Configuración
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `DEFAULT_MAX_TOKENS` | `512` | límite de salida si el cliente no envía ninguno |
+| `MAX_TOKENS_LIMIT` | `4096` | límite máximo aceptado |
+| `MESSAGE_OVERHEAD_TOKENS` | `16` | tokens de plantilla por mensaje en la estimación |
+| `GATEWAY_INSTANCE` | — | valor de `X-Gateway-Instance` |
+
+## Ejemplos
+
+**curl:**
+
+```bash
+curl -s http://localhost:8080/v1/chat/completions \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "mock", "messages": [{"role": "user", "content": "Hola"}]}'
+```
+
+Equipo sin saldo:
+
+```
+HTTP/1.1 429 Too Many Requests
+x-should-retry: false
+X-Request-Id: 7c9e...
+
+{"error": {"message": "El presupuesto del equipo no alcanza ...", "type": "insufficient_quota", "param": null, "code": "budget_exceeded"}}
+```
+
+**SDK `openai` de Python** (solo cambian `base_url` y `api_key`):
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8080/v1", api_key="<api key del equipo>")
+respuesta = client.chat.completions.create(
+    model="chat-default",
+    messages=[{"role": "user", "content": "¿Qué es Raft?"}],
+    max_completion_tokens=200,
+)
+print(respuesta.choices[0].message.content, respuesta.usage)
+```
+
+## A verificar en la implementación
+
+- **Gemini y los tokens de razonamiento** (#16): comprobar que, en el endpoint compatible,
+  `max_completion_tokens` acota también los tokens de razonamiento facturados y que `usage` llega
+  siempre. Si no, ajustar la regla de costo en este contrato antes de integrar Gemini.
