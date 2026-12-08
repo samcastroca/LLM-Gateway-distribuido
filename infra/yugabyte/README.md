@@ -43,7 +43,8 @@ reposo, cada nodo usa entre 300 y 400 MB.
 | `yb-dev` (perfil `dev`) | `127.0.0.1:${YB_DEV_PORT}` (5434) | YSQL |
 
 Dentro de la red: YSQL `5433`, RPC del master `7100`, RPC del tablet server `9100`, UI del tablet
-server `9000`. El YSQL del clúster no se publica en el host: la entrada única es HAProxy (#4).
+server `9000`. El YSQL de los nodos no se publica en el host: la entrada única es HAProxy, en `localhost:15433`
+([`infra/haproxy`](../haproxy/README.md)).
 
 ## Comandos
 

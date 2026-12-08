@@ -56,6 +56,8 @@ Se agregan aquí cuando el issue que los crea se fusiona.
   `docker exec -it yb-node-1 bin/ysqlsh -h yb-node-1`. Más en `infra/yugabyte/README.md`.
 - Nodo de desarrollo: `docker compose --profile dev up -d --wait yb-dev` (YSQL en
   `localhost:5434`).
+- HAProxy: YSQL del clúster en `localhost:15433` (dentro de Compose, `haproxy:5433`);
+  estadísticas en <http://localhost:8404>. Tras cambiar `haproxy.cfg`: `docker compose restart haproxy`.
 - Gateway en desarrollo: con `DB_HOST=yb-dev` en `.env`,
   `docker compose --profile dev up -d --build --wait yb-dev gateway` y `curl localhost:8080/health`.
   Se ejecuta en Docker, no con `uvicorn` en Windows (psycopg asíncrono no soporta su event loop).

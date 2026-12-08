@@ -45,9 +45,9 @@ sequenceDiagram
 
 | Falla | Qué pasa | Qué hace el gateway |
 |---|---|---|
-| Cae 1 nodo | Cada tablet conserva 2 de 3 réplicas (mayoría Raft); los líderes del nodo caído se reeligen en segundos. HAProxy lo saca de rotación. | Reintenta con backoff acotado las operaciones afectadas. |
+| Cae 1 nodo | Cada tablet conserva 2 de 3 réplicas (mayoría Raft); los líderes del nodo caído se reeligen en segundos. HAProxy lo marca DOWN en ~3 s y deja de enviarle conexiones. | Reintenta con backoff acotado las operaciones afectadas. |
 | Vuelve el nodo | Conserva sus datos por su volumen y se pone al día. | Nada. |
-| Caen 2 nodos | Se pierde la mayoría: no hay escrituras. | Fail closed: 503, nunca aprueba sin registrar. |
+| Caen 2 nodos | Se pierde la mayoría: no hay escrituras. El nodo que queda tampoco completa conexiones YSQL, así que HAProxy marca los tres DOWN y cierra al instante las conexiones nuevas. | Fail closed: 503, nunca aprueba sin registrar. |
 | Falla un proveedor | — | Pasa al siguiente proveedor de la cadena. |
 
 ## Distribución de los datos

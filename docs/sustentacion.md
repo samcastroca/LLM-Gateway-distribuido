@@ -18,6 +18,7 @@ proyecto, cada vez que una revisión de PR deja una duda.
 - ¿Por qué `request_logs` se fragmenta por `request_id` y no por equipo?
 - ¿Qué gana la fragmentación vertical `request_logs` / `request_payloads`?
 - ¿Qué hace HAProxy que el driver no haga solo?
+- ¿Cuánto tarda HAProxy en sacar de rotación un nodo apagado y de qué parámetros depende?
 - ¿Por qué estimar la entrada en bytes y reenviar siempre el límite de salida garantiza que el
   cierre no exceda el presupuesto?
 - ¿Por qué el 429 lleva `x-should-retry: false` y el 503 `true`?

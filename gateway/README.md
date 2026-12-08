@@ -39,7 +39,7 @@ curl localhost:8080/health    # {"status":"ok","instance":"gateway-1","database"
 ```
 
 Nombrar los servicios levanta solo esos dos, no el clúster de 3 nodos. En el sistema completo
-`DB_HOST=haproxy`; hasta que exista HAProxy (#4), ahí `/health` responde 503, que es lo correcto.
+(`docker compose up -d --wait`, `DB_HOST=haproxy`) el gateway entra al clúster por HAProxy.
 
 **Windows:** el gateway se ejecuta en Docker. psycopg asíncrono no funciona con el event loop por
 defecto de Windows (Proactor), así que `uvicorn` directo en Windows no puede conectarse a la base;

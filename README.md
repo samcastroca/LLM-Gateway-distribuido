@@ -35,14 +35,12 @@ Detalle en [`docs/arquitectura.md`](docs/arquitectura.md), modelo de datos en
 
 ## Cómo levantarlo
 
-_HAProxy (#4) completa esta sección._
-
 Requisitos: Docker con Compose (unos 6 GB de memoria para los contenedores),
 [uv](https://docs.astral.sh/uv/), y opcionalmente Ollama.
 
 ```bash
 cp .env.example .env       # completar GEMINI_API_KEY si se usa Gemini
-docker compose up -d --wait   # espera a que los 3 nodos de YugabyteDB estén healthy (~20 s)
+docker compose up -d --build --wait   # 3 nodos de YugabyteDB, HAProxy y el gateway healthy
 docker compose ps
 ```
 
@@ -52,12 +50,15 @@ Para desarrollar el gateway sin el clúster: `DB_HOST=yb-dev` en `.env` y
 
 | En el host | Qué es |
 |---|---|
+| `localhost:15433` | YSQL del clúster a través de HAProxy (usuario y base `yugabyte`) |
+| <http://localhost:8404> | estadísticas de HAProxy: estado UP/DOWN de cada nodo |
 | <http://localhost:7000> (`:7001`, `:7002`) | UI del master de YugabyteDB en `yb-node-1` (`-2`, `-3`) |
 | `localhost:5434` | YSQL del nodo de desarrollo `yb-dev` (solo con `--profile dev`) |
 | <http://localhost:8080/health> | gateway (`GATEWAY_PORT`); Nginx tomará este puerto en #14 |
 
 Detalle del clúster, comandos de estado y tiempos medidos en
-[`infra/yugabyte/README.md`](infra/yugabyte/README.md).
+[`infra/yugabyte/README.md`](infra/yugabyte/README.md); el balanceo de la base, en
+[`infra/haproxy/README.md`](infra/haproxy/README.md).
 
 ## Estado por etapa
 
