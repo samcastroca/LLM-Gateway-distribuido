@@ -102,6 +102,50 @@ Con `--dashboard` explica `peticiones.sql`, `latencia.sql` y `errores.sql` de
 [`db/queries/dashboard/`](../db/queries/dashboard/), de todos los equipos y de uno. Sale con `1` si
 alguna no se resuelve solo con el índice `request_logs_created_at_idx` (`Index Only Scan`).
 
+## Fallos de nodos: `prueba_fallos.py` (#18)
+
+Un solo comando corre los dos casos de fallo del informe (§8 y §9) y deja el clúster sano al
+terminar. Necesita el sistema completo levantado (`docker compose up -d --wait`). Es Python, así que
+corre igual desde PowerShell o Git Bash. Tarda unos 3 minutos.
+
+```bash
+uv run --directory scripts prueba_fallos.py              # los dos casos
+uv run --directory scripts prueba_fallos.py un-nodo      # o uno solo: un-nodo, dos-nodos
+```
+
+| Caso | Qué hace | Qué comprueba |
+|---|---|---|
+| `un-nodo` | Apaga `yb-node-2` durante 40 s mientras 3 sondas reservan y cierran sin parar en su propia base (`prueba_fallos`) | HAProxy lo marca DOWN; las escrituras vuelven con el nodo apagado, sin ningún 503. Al encenderlo, consulta el clúster hasta verlo sincronizado: HAProxy UP, el master lo lista, el nodo responde por YSQL, no hay tablets sub-replicadas, todos los nodos tienen las mismas tablets y el nodo vuelve a tener líderes, en 3 lecturas seguidas. Al final, `verificar_integridad.py` sobre las sondas |
+| `dos-nodos` | Crea una clave temporal para `soporte` y apaga `yb-node-2` y `yb-node-3` | `/health` y una petición real responden 503 con `x-should-retry: true`. Al restaurar, `spent` no cambió, la petición no dejó registro y el clúster queda sano. La clave se revoca siempre |
+
+Si algo falla a mitad, el script enciende de todos modos los nodos que apagó y espera a que el
+clúster esté sano. Los tiempos quedan en `scripts/results/fallos-<fecha>.json` y el resumen en
+`.md`, listo para [`docs/pruebas.md`](../docs/pruebas.md). Esa carpeta no se versiona.
+
+Salida: `0` si todo se cumplió, `1` si falló alguna comprobación (las nombra) y `2` si no pudo correr
+(el clúster no estaba sano al empezar, o falta `docker`). Puede correr mientras corre Locust: sus
+escrituras van a su propia base.
+
+Opciones:
+
+| Opción | Por defecto | Uso |
+|---|---|---|
+| `--nodo` | `yb-node-2` | el que se apaga |
+| `--segundo` | `yb-node-3` | el otro, en `dos-nodos` |
+| `--caido-s` | `40` | segundos apagado en `un-nodo`; más que la pausa de las escrituras (15–18 s) |
+| `--sondas` | `3` | conexiones escribiendo |
+| `--limite-s` | `300` | espera máxima para que el clúster vuelva |
+| `--equipo` | `soporte` | equipo de la petición real |
+| `--gateway` | `http://127.0.0.1:8080` | Nginx |
+| `--haproxy-stats`, `--master` | `:8404`, `:7000` | de dónde lee el estado (`--master` debe ser un nodo que no se apaga) |
+
+**Por qué «sincronizado» pide tanto.** Justo después de reiniciar dos nodos, el master puede
+informar que no hay tablets sub-replicadas porque todavía no recibió los reportes de los nodos: en
+una corrida, a los 14 s todo parecía sano y después aparecieron 2 tablets sin réplica, que el
+clúster copió solo unos 3 minutos más tarde. Por eso el script también exige que los tres nodos
+tengan la misma cantidad de tablets (con RF3, cada uno tiene una réplica de todas) y que el estado
+se sostenga en 3 lecturas seguidas.
+
 ## Integridad: `verificar_integridad.py` (#19)
 
 Se corre después de una prueba. Comprueba las reglas de
@@ -165,5 +209,9 @@ la borran al terminar. Cubren:
   resultado se compara con el calculado en Python, y se revisa el plan de las series;
 - `verificar_integridad.py` (`test_verificar_integridad.py`): una base consistente, hecha con el
   flujo real, pasa; y cada fila alterada a propósito hace fallar su verificación.
+
+`prueba_fallos.py` apaga contenedores, así que su ciclo no corre en pytest:
+`test_prueba_fallos.py` prueba sus partes sin nodos (el estado de HAProxy, la pausa de las
+escrituras, cuándo el clúster está sano). El ciclo se corre a mano y su salida va en el PR.
 
 En el CI corren solo los unitarios, porque allí no hay clúster.
