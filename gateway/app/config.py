@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -15,6 +16,9 @@ class Settings(BaseSettings):
     # /health responde 503 en este tiempo en lugar de quedarse colgado.
     db_connect_timeout: float = 2.0
     gateway_instance: str = "gateway-local"
+    # Proveedor simulado (pruebas de carga)
+    mock_latency_ms: int = Field(200, ge=0)
+    mock_error_rate: float = Field(0.0, ge=0, le=1)
 
 
 @lru_cache
