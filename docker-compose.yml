@@ -39,6 +39,7 @@ x-gateway: &gateway
     GEMINI_BASE_URL: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai/}
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}  # en .env, nunca en el repo; vacía: Gemini se salta
     GEMINI_TIMEOUT_S: ${GEMINI_TIMEOUT_S:-30}
+    CACHE_TTL_S: ${CACHE_TTL_S:-0}  # caché de respuestas (#24); 0 la apaga
     MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-200}
     MOCK_ERROR_RATE: ${MOCK_ERROR_RATE:-0.0}
   healthcheck:

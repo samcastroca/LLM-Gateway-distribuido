@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     gemini_api_key: str = ""  # vacía: el eslabón de Gemini falla y la cadena sigue
     gemini_timeout_s: float = Field(30.0, gt=0)
+    # Caché de respuestas (#24, ADR 0005): segundos que vale una respuesta guardada; 0 la apaga.
+    cache_ttl_s: int = Field(0, ge=0)
     # Proveedor simulado (pruebas de carga)
     mock_latency_ms: int = Field(200, ge=0)
     mock_error_rate: float = Field(0.0, ge=0, le=1)

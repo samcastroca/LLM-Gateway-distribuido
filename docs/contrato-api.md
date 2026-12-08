@@ -22,6 +22,7 @@ Cabeceras de respuesta, en **toda** respuesta de `/v1/*` (también en los errore
 |---|---|
 | `X-Request-Id` | UUID de la petición. Es `request_logs.request_id` y aparece en el `id` de la respuesta. |
 | `X-Gateway-Instance` | instancia que atendió (`gateway-1`, `gateway-2`), valor de `GATEWAY_INSTANCE`. |
+| `X-Gateway-Cache` | solo en `POST /v1/chat/completions` con la caché encendida (`CACHE_TTL_S > 0`): `hit` si la respuesta salió de la caché, `miss` si no. |
 
 ## Modelos: alias lógicos
 
@@ -204,11 +205,18 @@ se marca `false`; el 503 sí puede resolverse cuando el clúster recupera la may
 | Resultado | `request_logs` | `request_payloads` | Efecto en `spent` |
 |---|---|---|---|
 | 200 | sí: la reserva lo crea en `reserved` y el cierre lo pasa a `success`, con costo real | sí | `+ costo_real` |
+| 200 desde la caché | igual que un 200, con `provider = 'cache'`, costo 0 y `attempts = 0` | sí | ninguno |
 | 502 | sí: pasa de `reserved` a `provider_error`, costo 0 | no | ninguno (reserva liberada) |
 | 429 | sí, estado `rejected_budget`, costo 0 | no | ninguno |
 | 400, 401, 404 | no | no | ninguno |
 | 503 antes de la reserva | no (la base no está disponible) | no | ninguno |
 | 503 en el cierre | queda en `reserved` | no | `+ costo_estimado` (reserva retenida) |
+
+**Caché de respuestas** (opcional, [ADR 0005](adr/0005-cache-de-respuestas.md)). Con
+`CACHE_TTL_S > 0`, una petición idéntica a otra del mismo equipo (alias, mensajes, límite de salida,
+`temperature`, `top_p`, `stop`) dentro del TTL recibe la misma respuesta sin llamar a ningún
+proveedor. Pasa igual por la reserva (sin saldo, 429) y el cierre, y cobra 0. `model` y `usage` son
+los de la respuesta original.
 
 Los estados, las sentencias de cada paso y las reglas de reintento están en
 [`modelo-datos.md`](modelo-datos.md) ([ADR 0004](adr/0004-reserva-con-registro.md)).
@@ -221,6 +229,7 @@ Los estados, las sentencias de cada paso y las reglas de reintento están en
 | `MAX_TOKENS_LIMIT` | `4096` | límite máximo aceptado |
 | `MESSAGE_OVERHEAD_TOKENS` | `16` | tokens de plantilla por mensaje en la estimación |
 | `GATEWAY_INSTANCE` | — | valor de `X-Gateway-Instance` |
+| `CACHE_TTL_S` | `0` | segundos que vale una respuesta en la caché; 0 la apaga ([ADR 0005](adr/0005-cache-de-respuestas.md)) |
 
 ## Ejemplos
 

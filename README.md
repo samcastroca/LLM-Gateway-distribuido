@@ -134,6 +134,13 @@ errores y reglas de costo en [`docs/contrato-api.md`](docs/contrato-api.md).
   `GEMINI_API_KEY` dentro de `.env` (nunca en el repo). Sin clave, el eslabón de Gemini se salta y
   `chat-default` responde con Ollama o el mock.
 
+### Caché de respuestas (opcional)
+
+Con `CACHE_TTL_S=300` en `.env` (y `docker compose up -d --wait gateway-1 gateway-2`), una petición
+idéntica a otra del mismo equipo en los últimos 300 s recibe la misma respuesta sin llamar al
+proveedor y sin cobrar; la respuesta trae `X-Gateway-Cache: hit`. Está apagada por defecto porque la
+demo repite siempre el mismo mensaje. Decisión y mediciones: [ADR 0005](docs/adr/0005-cache-de-respuestas.md).
+
 ## Pruebas
 
 Cada servicio en Python tiene sus tests (`uv run pytest` y `uv run ruff check .` dentro de

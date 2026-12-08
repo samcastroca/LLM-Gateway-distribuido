@@ -100,3 +100,23 @@ CREATE TABLE IF NOT EXISTS request_payloads (
     response   TEXT  NOT NULL,
     CONSTRAINT request_payloads_pkey PRIMARY KEY (request_id HASH)
 ) SPLIT INTO 6 TABLETS;
+
+-- Caché de respuestas (#24, opcional; apagada salvo CACHE_TTL_S > 0, ADR 0005). La clave es el
+-- SHA-256 de la petición normalizada (alias, mensajes y parámetros): lectura puntual por PK. El
+-- gateway sigue sin estado: la caché vive aquí, compartida por todas las instancias.
+CREATE TABLE IF NOT EXISTS response_cache (
+    cache_key         TEXT        NOT NULL,
+    model_alias       TEXT        NOT NULL,
+    provider          TEXT        NOT NULL,
+    model             TEXT        NOT NULL,
+    response          TEXT        NOT NULL,
+    finish_reason     TEXT        NOT NULL,
+    prompt_tokens     INTEGER     NOT NULL,
+    completion_tokens INTEGER     NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at        TIMESTAMPTZ NOT NULL,
+    CONSTRAINT response_cache_pkey      PRIMARY KEY (cache_key HASH),
+    CONSTRAINT response_cache_key_ck    CHECK (cache_key ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT response_cache_finish_ck CHECK (finish_reason IN ('stop', 'length')),
+    CONSTRAINT response_cache_tokens_ck CHECK (prompt_tokens >= 0 AND completion_tokens >= 0)
+) SPLIT INTO 3 TABLETS;

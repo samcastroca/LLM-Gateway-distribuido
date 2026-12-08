@@ -88,6 +88,8 @@ Se agregan aquí cuando el issue que los crea se fusiona.
   `loadtest/results/<fecha>/resumen.md`.
 - Demo (#22): guion paso a paso y plan B en `docs/sustentacion.md`; video de respaldo en el release
   `demo-2026-12-08`. Antes de la demo, `docker compose down -v` y desde cero (la demo gasta el US$1).
+- Caché de respuestas (#24, opcional): `CACHE_TTL_S=300` en `.env` (0 = apagada, por defecto) y
+  recrear los gateways; la respuesta trae `X-Gateway-Cache: hit|miss`. ADR 0005.
 - Dashboard (#17): `uv run pytest` en `dashboard/`; `DASHBOARD_TEST_DB_PORT=15433 uv run pytest` también
   contra el clúster. Usa `db/queries/dashboard/` tal cual (sin SQL propio). Detalle en `dashboard/README.md`.
 

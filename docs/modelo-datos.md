@@ -468,6 +468,52 @@ FROM   request_logs
 WHERE  request_id = %(request_id)s;
 ```
 
+### Caché de respuestas
+
+Opcional (#24, [ADR 0005](adr/0005-cache-de-respuestas.md)): solo con `CACHE_TTL_S > 0` en el
+gateway. Tabla `response_cache`, PK `(cache_key HASH)`, 3 tablets; `cache_key` es el SHA-256 de la
+petición normalizada (alias, mensajes, límite de salida, `temperature`, `top_p`, `stop`).
+
+Antes de reservar, el gateway busca la respuesta:
+
+```sql
+/*+ IndexScan(response_cache response_cache_pkey) */
+SELECT provider, model, response, finish_reason, prompt_tokens, completion_tokens
+FROM   response_cache
+WHERE  cache_key  = %(cache_key)s
+  AND  expires_at > now();
+```
+
+Un acierto sigue el flujo normal (reserva y cierre) con `provider = 'cache'`, el modelo que dio la
+respuesta original, sus tokens, `cost = 0` y `attempts = 0`: no se llama a ningún proveedor. Así
+siguen valiendo todas las reglas de #19 (`success` ⇔ payload, `cost <= estimated_cost`, `spent` =
+Σ costos).
+
+### Caché: guardar una respuesta
+
+Tras el cierre de una respuesta de un proveedor real, el gateway la guarda (idempotente; si falla,
+la petición no falla):
+
+```sql
+INSERT INTO response_cache (cache_key, model_alias, provider, model, response, finish_reason,
+                            prompt_tokens, completion_tokens, expires_at)
+VALUES (%(cache_key)s, %(model_alias)s, %(provider)s, %(model)s, %(response)s, %(finish_reason)s,
+        %(prompt_tokens)s, %(completion_tokens)s, now() + make_interval(secs => %(ttl_s)s))
+ON CONFLICT (cache_key) DO UPDATE
+SET    model_alias       = EXCLUDED.model_alias,
+       provider          = EXCLUDED.provider,
+       model             = EXCLUDED.model,
+       response          = EXCLUDED.response,
+       finish_reason     = EXCLUDED.finish_reason,
+       prompt_tokens     = EXCLUDED.prompt_tokens,
+       completion_tokens = EXCLUDED.completion_tokens,
+       created_at        = now(),
+       expires_at        = EXCLUDED.expires_at;
+```
+
+Las filas vencidas no se borran: la siguiente escritura de la misma clave las reemplaza y la lectura
+las ignora.
+
 ### Planes: lectura por clave primaria
 
 Las sentencias que leen o actualizan por clave llevan en la primera línea un *hint* de
@@ -495,6 +541,8 @@ diminutas que con miles de filas:
 | cierre (2) | — | `request_payloads` |
 | liberación | `request_logs_pkey` y `team_usage_pkey`, 1 fila cada una | `request_logs`, su índice y `team_usage` |
 | consultar petición | `request_logs_pkey`, 1 fila | — |
+| buscar en la caché | `response_cache_pkey`, 1 fila | — |
+| guardar en la caché | — | `response_cache` |
 
 ## Reintentos e idempotencia
 
