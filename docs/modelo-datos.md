@@ -133,7 +133,7 @@ registrados, y #19 puede comparar con `=`. El gateway calcula con `decimal.Decim
 |---|---|---|---|---|
 | `request_id` | `UUID` | no | | mismo `request_id` que en `request_logs` |
 | `messages` | `JSONB` | no | | arreglo `messages` de la petición, tal cual |
-| `response` | `TEXT` | no | | `choices[0].message.content` de la respuesta |
+| `response` | `TEXT` | no | | `choices[0].message.content` de la respuesta; si el modelo pidió herramientas (#62), el JSON `{"content", "tool_calls"}` |
 
 - PK `(request_id HASH)`: la misma clave de fragmentación que `request_logs`.
 - Solo existe para las peticiones `success`, y se escribe en la misma transacción del cierre.

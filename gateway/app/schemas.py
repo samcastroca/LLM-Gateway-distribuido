@@ -2,14 +2,73 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class FunctionCall(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(min_length=1)
+    arguments: str  # JSON en texto, como en OpenAI
+
+
+class ToolCall(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(min_length=1)
+    type: Literal["function"] = "function"
+    function: FunctionCall
+    # Datos del proveedor que hay que devolver tal cual en el turno siguiente; Gemini 3+ pone
+    # aquí la firma de su razonamiento (extra_content.google.thought_signature).
+    extra_content: dict[str, Any] | None = None
 
 
 class Message(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    role: Literal["system", "user", "assistant"]
-    content: str  # solo texto: imágenes o partes múltiples → 400 invalid_request
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str | None = None  # solo texto: imágenes o partes múltiples → 400 invalid_request
+    tool_calls: list[ToolCall] | None = None  # #62: el asistente pidió herramientas
+    tool_call_id: str | None = None  # #62: a qué llamada responde un mensaje «tool»
+
+    @model_validator(mode="after")
+    def coherente(self) -> "Message":
+        if self.role == "tool" and not self.tool_call_id:
+            raise ValueError("un mensaje 'tool' necesita tool_call_id")
+        if self.role != "tool" and self.tool_call_id is not None:
+            raise ValueError("tool_call_id solo va en mensajes 'tool'")
+        if self.role != "assistant" and self.tool_calls is not None:
+            raise ValueError("tool_calls solo va en mensajes 'assistant'")
+        if self.content is None and not self.tool_calls:
+            raise ValueError("el mensaje necesita content")
+        return self
+
+    def to_provider(self) -> dict[str, Any]:
+        """El mensaje como se reenvía y se registra: sin los campos ausentes."""
+        return self.model_dump(exclude_none=True)
+
+
+class FunctionSpec(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    description: str | None = None
+    parameters: dict[str, Any] | None = None
+    strict: bool | None = None
+
+
+class Tool(BaseModel):
+    type: Literal["function"]
+    function: FunctionSpec
+
+
+class NamedFunction(BaseModel):
+    name: str = Field(min_length=1)
+
+
+class ToolChoiceFunction(BaseModel):
+    type: Literal["function"]
+    function: NamedFunction
 
 
 class TextFormat(BaseModel):
@@ -55,10 +114,20 @@ class ChatCompletionRequest(BaseModel):
     # Se aceptan en el esquema para poder rechazarlos con el error del contrato.
     stream: bool | None = None
     n: int | None = None
-    tools: Any = None
-    tool_choice: Any = None
+    # Herramientas (#62). functions y function_call (la forma antigua) siguen rechazadas.
+    tools: list[Tool] | None = Field(None, min_length=1)
+    tool_choice: Literal["none", "auto", "required"] | ToolChoiceFunction | None = None
+    parallel_tool_calls: bool | None = None
     functions: Any = None
     function_call: Any = None
+
+    def tools_for_provider(self) -> list[dict[str, Any]] | None:
+        return [t.model_dump(exclude_none=True) for t in self.tools] if self.tools else None
+
+    def tool_choice_for_provider(self) -> str | dict[str, Any] | None:
+        if isinstance(self.tool_choice, ToolChoiceFunction):
+            return self.tool_choice.model_dump()
+        return self.tool_choice
 
     def output_format(self) -> dict[str, Any] | None:
         """response_format tal como se reenvía al proveedor; «text» es el valor por defecto y no

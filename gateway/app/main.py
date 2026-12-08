@@ -31,8 +31,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             client=http,
             timeout=settings.gemini_timeout_s,
             message_overhead=settings.message_overhead_tokens,
+            tools_overhead=settings.tools_overhead_tokens,
             api_key=settings.gemini_api_key,
             requires_key=True,
+            signs_tool_calls=True,
         ),
         "ollama": OpenAICompatibleProvider(
             "ollama",
@@ -40,6 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             client=http,
             timeout=settings.ollama_timeout_s,
             message_overhead=settings.message_overhead_tokens,
+            tools_overhead=settings.tools_overhead_tokens,
         ),
         "mock": MockProvider(settings.mock_latency_ms, settings.mock_error_rate),
     }

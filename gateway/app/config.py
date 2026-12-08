@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     max_tokens_limit: int = Field(4096, gt=0)
     # Tokens de plantilla por mensaje sumados a la estimación de entrada (regla de costo)
     message_overhead_tokens: int = Field(16, ge=0)
+    # Tokens de la plantilla con que el proveedor presenta las herramientas (#62), sumados a la
+    # estimación cuando la petición trae tools. Medido en Ollama: ~85 (docs/contrato-api.md).
+    tools_overhead_tokens: int = Field(256, ge=0)
     # Ollama local y Gemini (Google AI Studio), ambos con su API compatible con OpenAI
     ollama_base_url: str = "http://host.docker.internal:11434/v1"
     ollama_timeout_s: float = Field(60.0, gt=0)  # modelo en CPU: la primera carga es lenta

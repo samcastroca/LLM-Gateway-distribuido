@@ -1,5 +1,6 @@
 """Rutas /v1 compatibles con la API de OpenAI (docs/contrato-api.md)."""
 
+import json
 import time
 import uuid
 from datetime import UTC, datetime
@@ -16,11 +17,11 @@ from app.config import Settings, get_settings
 from app.errors import all_providers_failed, budget_exceeded, invalid_request, model_not_found
 from app.ledger import Ledger, Reservation, get_ledger
 from app.providers import ChatRequest, ChatResult, Provider, ProviderError
-from app.schemas import ChatCompletionRequest
+from app.schemas import ChatCompletionRequest, ToolChoiceFunction
 
 router = APIRouter(prefix="/v1")
 STARTED_AT = int(time.time())  # `created` de /v1/models
-UNSUPPORTED = ("tools", "tool_choice", "functions", "function_call")
+UNSUPPORTED = ("functions", "function_call")  # la forma antigua de las herramientas
 
 
 def get_providers(request: Request) -> dict[str, Provider]:
@@ -59,6 +60,27 @@ def cached_result(cached: CachedResponse) -> ChatResult:
     )
 
 
+def payload_response(result: ChatResult) -> str:
+    """Lo que se guarda en request_payloads.response: el texto, o con herramientas (#62) el JSON
+    de las llamadas y el texto que las acompañe."""
+    if not result.tool_calls:
+        return result.content
+    return json.dumps(
+        {"content": result.content or None, "tool_calls": result.tool_calls}, ensure_ascii=False
+    )
+
+
+def response_message(result: ChatResult) -> dict:
+    if not result.tool_calls:
+        return {"role": "assistant", "content": result.content}
+    # Como OpenAI: content null si el modelo solo pidió herramientas.
+    return {
+        "role": "assistant",
+        "content": result.content or None,
+        "tool_calls": result.tool_calls,
+    }
+
+
 def validate_supported(body: ChatCompletionRequest) -> None:
     if body.stream:
         raise invalid_request(
@@ -70,6 +92,14 @@ def validate_supported(body: ChatCompletionRequest) -> None:
         if getattr(body, field) is not None:
             raise invalid_request(
                 "unsupported_parameter", f"El parámetro '{field}' no está soportado.", field
+            )
+    if isinstance(body.tool_choice, ToolChoiceFunction):
+        nombres = {t.function.name for t in body.tools or []}
+        if body.tool_choice.function.name not in nombres:
+            raise invalid_request(
+                "invalid_request",
+                "tool_choice nombra una función que no está en tools.",
+                "tool_choice",
             )
 
 
@@ -89,12 +119,14 @@ async def chat_completions(
     if body.model not in ALIASES:
         raise model_not_found(body.model)
     chain = ALIASES[body.model]
-    messages = [{"role": m.role, "content": m.content} for m in body.messages]
+    messages = [m.to_provider() for m in body.messages]
+    tools = body.tools_for_provider()
 
     # Caché (#24, ADR 0005), solo con CACHE_TTL_S > 0. Un acierto pasa igual por la reserva y el
     # cierre (queda registrado, y un equipo sin saldo recibe 429), pero cobra 0.
     key = cached = None
-    if settings.cache_ttl_s > 0:
+    # Las peticiones con herramientas no se cachean (#62): la caché no guarda llamadas.
+    if settings.cache_ttl_s > 0 and not tools:
         key = cache_key(
             team_id,
             body.model,
@@ -117,7 +149,12 @@ async def chat_completions(
         period=datetime.now(UTC).date().replace(day=1),  # una vez por petición (contrato)
         model_alias=body.model,
         estimated_cost=estimate_cost(
-            messages, max_tokens, max_price(prices), settings.message_overhead_tokens
+            messages,
+            max_tokens,
+            max_price(prices),
+            settings.message_overhead_tokens,
+            tools,
+            settings.tools_overhead_tokens,
         ),
     )
     if not await ledger.reserve(reservation, latency_ms=elapsed_ms(started)):
@@ -138,6 +175,9 @@ async def chat_completions(
                 top_p=body.top_p,
                 stop=body.stop,
                 response_format=body.output_format(),
+                tools=tools,
+                tool_choice=body.tool_choice_for_provider(),
+                parallel_tool_calls=body.parallel_tool_calls,
             )
             try:
                 result = await providers[provider_name].complete(chat_request)
@@ -169,7 +209,7 @@ async def chat_completions(
         attempts=0 if cached else len(failures) + 1,
         latency_ms=elapsed_ms(started),
         messages=messages,
-        response=result.content,
+        response=payload_response(result),
     )
     if key and not cached:
         stored = CachedResponse(
@@ -190,7 +230,7 @@ async def chat_completions(
         "choices": [
             {
                 "index": 0,
-                "message": {"role": "assistant", "content": result.content},
+                "message": response_message(result),
                 "finish_reason": result.finish_reason,
             }
         ],
