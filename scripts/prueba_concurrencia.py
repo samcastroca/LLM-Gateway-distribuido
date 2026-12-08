@@ -14,8 +14,9 @@ raíz del repo, con el clúster arriba:
 reservas  N conexiones a la vez contra UN equipo con presupuesto chico. Comprueba que spent nunca
           supera el presupuesto (también mientras corre) y que aprobadas x costo = spent.
 ciclo     el flujo completo durante un tiempo: reserva, latencia simulada del proveedor y cierre o
-          liberación. Comprueba las igualdades de #19 y que cada resultado confirmado al cliente
-          esté en la base. Cuenta los errores que devolvió la base, por paso y SQLSTATE.
+          liberación. Corre verificar_integridad.py (#19) sobre sus equipos, cruzado con cada
+          resultado que vio el cliente. Cuenta los errores que devolvió la base, por paso y
+          SQLSTATE.
 
 Sale con 0 si todas las comprobaciones pasan y con 1 si alguna falla.
 """
@@ -34,6 +35,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 
+import verificar_integridad
 from flujo import AgotoReintentos, Estadisticas, Peticion, Sesion
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -329,82 +331,21 @@ class Prueba:
             print(f"  t={tramo[0]:>3}s  " + " ".join(f"{por_segundo[s]:>4}" for s in tramo))
 
     def verificar_ciclo(self, equipos, resultados, vigilado):
+        """Las comprobaciones de #19 (verificar_integridad.py) sobre los equipos de la corrida,
+        cruzadas con lo que vio cada cliente, más lo que leyó el monitor durante la prueba."""
+        http = {"exitosa": 200, "rechazada": 429, "liberada": 502, "503": 503, "500": 500}
         with self.conectar() as conn:
-            estados = dict(
-                conn.execute(
-                    "SELECT request_id, status FROM request_logs WHERE team_id = ANY(%s)",
-                    (equipos,),
-                ).fetchall()
+            comprobaciones = verificar_integridad.verificar(
+                conn, equipos=equipos, respuestas=[(rid, http[r]) for rid, r, _ in resultados]
             )
-            cuentas = conn.execute(
-                """
-                SELECT u.team_id, u.spent, u.budget,
-                       coalesce(sum(l.cost) FILTER (WHERE l.status = 'success'), 0),
-                       coalesce(sum(l.estimated_cost) FILTER (WHERE l.status = 'reserved'), 0),
-                       count(*) FILTER (WHERE l.status = 'success' AND l.cost > l.estimated_cost)
-                FROM   team_usage u
-                LEFT   JOIN request_logs l ON l.team_id = u.team_id AND l.period = u.period
-                WHERE  u.team_id = ANY(%s)
-                GROUP  BY u.team_id, u.spent, u.budget
-                """,
-                (equipos,),
-            ).fetchall()
-            payloads = conn.execute(
-                """
-                SELECT count(*) FILTER (WHERE p.request_id IS NULL AND l.status = 'success'),
-                       count(*) FILTER (WHERE p.request_id IS NOT NULL AND l.status <> 'success')
-                FROM   request_logs l
-                LEFT   JOIN request_payloads p USING (request_id)
-                WHERE  l.team_id = ANY(%s)
-                """,
-                (equipos,),
-            ).fetchone()
-            huerfanos = conn.execute(
-                "SELECT count(*) FROM request_payloads p "
-                "WHERE NOT EXISTS (SELECT 1 FROM request_logs l WHERE l.request_id = p.request_id)"
-            ).fetchone()[0]
-
-        esperado = {
-            "exitosa": "success",
-            "liberada": "provider_error",
-            "rechazada": "rejected_budget",
-        }
-        perdidas = Counter(
-            r for rid, r, _ in resultados if r in esperado and estados.get(rid) != esperado[r]
-        )
-        abandonadas = Counter(
-            estados.get(rid, "sin registro") for rid, r, _ in resultados if r in ("503", "500")
-        )
         print()
-        self.comprobar(
-            "cada resultado confirmado al cliente está en la base con su estado",
-            not perdidas,
-            f"{sum(perdidas.values())} distintos: {dict(perdidas)}"
-            if perdidas
-            else f"{sum(r in esperado for _, r, _ in resultados)} peticiones",
-        )
-        if abandonadas:
-            print(f"       sin respuesta (503 o 500), estado en la base: {dict(abandonadas)}")
-        for team_id, spent, budget, costos, reservado, excedidos in cuentas:
-            equipo = str(team_id)[:8]
-            self.comprobar(
-                f"[{equipo}] spent = Σ cost(success) + Σ estimated_cost(reserved)",
-                spent == costos + reservado,
-                f"{spent} = {costos} + {reservado}",
-            )
-            self.comprobar(f"[{equipo}] spent <= budget", spent <= budget, f"{spent} <= {budget}")
-            self.comprobar(f"[{equipo}] cost <= estimated_cost en cada success", excedidos == 0)
+        for c in comprobaciones:
+            self.comprobar(c.nombre, c.ok, c.detalle)
         self.comprobar(
             "spent <= budget en todas las lecturas durante la prueba",
             vigilado["violaciones"] == 0,
             f"{vigilado['muestras']} lecturas, máximo {vigilado['maximo'] * 100:.2f} %"
             + (f", {vigilado['errores']} lecturas fallidas" if vigilado["errores"] else ""),
-        )
-        self.comprobar(
-            "existe payload <=> status = 'success'",
-            payloads == (0, 0) and huerfanos == 0,
-            f"success sin payload: {payloads[0]}, payload sin success: {payloads[1]}, "
-            f"payload sin log: {huerfanos}",
         )
 
     def distribucion(self, equipos: list[UUID]):

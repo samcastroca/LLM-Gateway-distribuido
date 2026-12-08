@@ -42,6 +42,11 @@ proyecto, cada vez que una revisión de PR deja una duda.
 - ¿Cuánto tarda el dashboard en mostrar un nodo apagado, y por qué pasa primero por
   «sin respuesta» y después por «caído»?
 - ¿Por qué el dashboard no puede contar los 503 en la base?
+- ¿Cómo demuestra la verificación de integridad que no se perdió ningún registro, petición por
+  petición?
+- ¿Por qué una prueba de Locust cortada por tiempo deja más `success` en la base que respuestas
+  200 en el cliente?
+- ¿Qué es una reserva colgada, por qué no es dinero perdido y qué la evita?
 
 ## Registro de ensayos
 
