@@ -56,14 +56,63 @@ y consulta `api_keys` en cada petición. Revocar dos veces no cambia nada.
 
 Salida: `0` si todo salió bien, `1` si el equipo o la clave no existen y `2` si no hay conexión.
 
+## Reserva, cierre y liberación (#11)
+
+`flujo.py` es la implementación de referencia, síncrona, del flujo de una petición contra la base:
+reserva (con apertura del período y rechazo), cierre en una transacción y liberación. Usa las
+sentencias de [`db/queries/`](../db/queries/) sin cambios e incluye los reintentos del contrato:
+clasifica cada error, rehace la conexión y resuelve los ambiguos consultando la petición. El
+gateway (#12, #13) hace lo mismo con psycopg asíncrono.
+
+### `prueba_concurrencia.py`
+
+Usa su propia base, `prueba_concurrencia`, que crea la primera vez (`--recrear` la borra antes).
+Cada corrida usa equipos nuevos y solo mira sus filas. Nunca toca la base del sistema.
+
+```bash
+# N conexiones a la vez contra UN equipo con presupuesto chico (criterio de #11)
+uv run --directory scripts prueba_concurrencia.py reservas
+uv run --directory scripts prueba_concurrencia.py reservas --costo-variable
+
+# flujo completo durante un tiempo; con --apagar, detiene y vuelve a encender un nodo
+uv run --directory scripts prueba_concurrencia.py --conexiones 6 ciclo --equipos 6 --duracion 60 \
+    --apagar yb-node-2 --apagar-a 15 --encender-a 40
+```
+
+| Escenario | Qué comprueba |
+|---|---|
+| `reservas` | `spent <= budget` al final y en cada lectura de un hilo que lo vigila mientras corre; aprobadas × costo = `spent`; se aprueban todas las que caben y ni una más; un log por intento |
+| `ciclo` | las igualdades de #19 por equipo; que cada resultado confirmado al cliente (200, 429, 502) esté en la base con su estado; payload ⇔ `success`; peticiones por segundo, segundo a segundo, y los errores de la base por paso y SQLSTATE |
+
+Opciones comunes: `--conexiones` (60), `--port`, `--base`. Sale con `1` si alguna comprobación
+falla.
+
+### `explicar_sentencias.py`
+
+`EXPLAIN (ANALYZE, DIST)` de cada sentencia de `db/queries/`, dentro de una transacción que se
+deshace. Sale con `1` si alguna recorre una tabla completa (`Seq Scan`).
+
+```bash
+uv run --directory scripts explicar_sentencias.py --nueva   # tablas diminutas: el caso de la demo
+uv run --directory scripts explicar_sentencias.py           # con los datos de prueba_concurrencia
+```
+
 ## Tests
 
 ```bash
 cd scripts
-uv run pytest                           # unitarios: formato de la clave, hash y prefijo
+uv run pytest                           # unitarios: claves, sentencias = contrato, errores
 YSQL_PRUEBAS_PORT=15433 uv run pytest   # además, de punta a punta contra el clúster
 uv run ruff check . && uv run ruff format --check .
 ```
 
-Los de punta a punta crean la base `prueba_api_keys` con el esquema y el seed, corren el script
-y la borran al terminar. En el CI corren solo los unitarios, porque allí no hay clúster.
+Los de punta a punta (`tests/conftest.py`) crean una base por módulo con el esquema y el seed y
+la borran al terminar. Cubren:
+
+- el script de claves;
+- el límite exacto del presupuesto;
+- la idempotencia de cada paso;
+- la atomicidad del cierre, cuando falla el payload y cuando se cierra la conexión a mitad;
+- una carrera de 50 conexiones.
+
+En el CI corren solo los unitarios, porque allí no hay clúster.

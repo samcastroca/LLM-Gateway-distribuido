@@ -1,25 +1,19 @@
 """Tests de generar_api_key.py.
 
-Los unitarios no necesitan base. Los de integración crean la base `prueba_api_keys`, le aplican
-db/schema.sql y db/seed.sql y corren el script de punta a punta; solo se ejecutan con
+Los unitarios no necesitan base. Los de integración usan el fixture `base` (conftest.py: una base
+nueva con el esquema y el seed) y corren el script de punta a punta; solo se ejecutan con
 YSQL_PRUEBAS_PORT definido (15433 para el clúster vía HAProxy, 5434 para yb-dev):
 
     YSQL_PRUEBAS_PORT=15433 uv run pytest
 """
 
 import hashlib
-import os
 import re
-from pathlib import Path
 
-import psycopg
 import pytest
 
 import generar_api_key as g
 
-RAIZ = Path(__file__).resolve().parents[2]
-PUERTO = os.environ.get("YSQL_PRUEBAS_PORT")
-BASE = "prueba_api_keys"
 AUTENTICAR = "SELECT team_id FROM api_keys WHERE key_hash = %(key_hash)s AND status = 'active'"
 
 
@@ -63,47 +57,19 @@ def test_sin_comando_falla():
 
 # --- Integración (con base) ------------------------------------------------------------------
 
-con_base = pytest.mark.skipif(not PUERTO, reason="sin YSQL_PRUEBAS_PORT: no hay base")
-
-
-def _conectar(dbname):
-    return psycopg.connect(
-        host="127.0.0.1",
-        port=int(PUERTO),
-        dbname=dbname,
-        user="yugabyte",
-        password="yugabyte",
-        autocommit=True,
-        connect_timeout=5,
-    )
-
-
-@pytest.fixture(scope="module")
-def base():
-    with _conectar("yugabyte") as admin:
-        admin.execute(f"DROP DATABASE IF EXISTS {BASE}")
-        admin.execute(f"CREATE DATABASE {BASE}")
-    with _conectar(BASE) as conn:
-        conn.execute((RAIZ / "db" / "schema.sql").read_text(encoding="utf-8"))
-        conn.execute((RAIZ / "db" / "seed.sql").read_text(encoding="utf-8"))
-        yield conn
-    with _conectar("yugabyte") as admin:
-        admin.execute(f"DROP DATABASE IF EXISTS {BASE}")
-
 
 @pytest.fixture
 def correr(base, monkeypatch, capsys):
-    monkeypatch.setenv("DB_NAME", BASE)
+    monkeypatch.setenv("DB_NAME", base.info.dbname)
 
     def _correr(*args):
-        codigo = g.main(["--port", PUERTO, *args])
+        codigo = g.main(["--port", str(base.info.port), *args])
         salida = capsys.readouterr()
         return codigo, salida.out, salida.err
 
     return _correr
 
 
-@con_base
 def test_crear_imprime_la_clave_y_la_base_guarda_solo_su_hash(base, correr):
     codigo, out, err = correr("crear", "soporte")
     clave = out.strip()
@@ -126,7 +92,6 @@ def test_crear_imprime_la_clave_y_la_base_guarda_solo_su_hash(base, correr):
     assert base.execute(AUTENTICAR, {"key_hash": g.hash_de(clave)}).fetchone() is not None
 
 
-@con_base
 def test_revocar_por_prefijo_deja_la_clave_revocada(base, correr):
     clave = correr("crear", "marketing")[1].strip()
     codigo, out, _ = correr("revocar", g.prefijo_de(clave))
@@ -149,14 +114,12 @@ def test_revocar_por_prefijo_deja_la_clave_revocada(base, correr):
     )
 
 
-@con_base
 def test_revocar_con_la_clave_completa(base, correr):
     clave = correr("crear", "herramientas-internas")[1].strip()
     assert correr("revocar", clave)[0] == 0
     assert base.execute(AUTENTICAR, {"key_hash": g.hash_de(clave)}).fetchone() is None
 
 
-@con_base
 def test_listar_muestra_prefijos_y_nunca_claves(correr):
     clave = correr("crear", "soporte")[1].strip()
     codigo, out, _ = correr("listar", "soporte")
@@ -164,7 +127,6 @@ def test_listar_muestra_prefijos_y_nunca_claves(correr):
     assert "marketing" not in out
 
 
-@con_base
 def test_errores_del_operador(correr):
     codigo, out, err = correr("crear", "no-existe")
     assert codigo == 1 and out == "" and "herramientas-internas" in err

@@ -30,6 +30,14 @@ proyecto, cada vez que una revisión de PR deja una duda.
 - ¿Por qué el dinero lleva 12 decimales y los precios van por millón de tokens?
 - ¿Por qué basta SHA-256 sin sal para las API keys, si para contraseñas se usa bcrypt?
 - ¿Qué pasa si un precio cambia entre la reserva y el cierre de una petición?
+- ¿Por qué un equipo procesa menos peticiones por segundo con 20 conexiones que con 2, y qué
+  hace el gateway al respecto?
+- ¿Por qué las sentencias llevan un hint de pg_hint_plan, si la PK ya tiene índice?
+- ¿Qué errores devuelve la base cuando se apaga un nodo, y por qué es seguro reintentar
+  incluso un `XX000`?
+- ¿Cuánto se detienen las escrituras al apagar un nodo y por qué tardan más que una
+  escritura suelta?
+- ¿Cómo se demuestra que el cierre es atómico?
 
 ## Registro de ensayos
 

@@ -189,6 +189,61 @@ latency_ms, cost)`:
 - No hay índice `(team_id, created_at)`: concentraría todas las escrituras de un equipo en un
   mismo tablet, justo lo que evita la PK por `request_id`.
 
+### Revisión con datos reales (#11)
+
+Medido con [`scripts/prueba_concurrencia.py`](../scripts/prueba_concurrencia.py) en el clúster de
+3 nodos (una laptop con 8 CPU), con el flujo completo: reserva, latencia simulada del proveedor
+(0–20 ms) y cierre o liberación.
+
+**`request_logs` se reparte parejo.** En cada corrida, las filas cayeron entre 15.8 % y 17.9 % en
+cada uno de los 6 tablets (ideal: 16.7 %), aunque vinieran de un solo equipo.
+
+**La fila del equipo es un punto de serialización, por diseño.** Todas las reservas, cierres y
+liberaciones de un equipo actualizan la misma fila de `team_usage`. Eso es lo que impide el
+sobregasto: la base las aplica de a una. El costo es un techo de peticiones por equipo, y en
+YugabyteDB ese techo **baja** cuando sube la concurrencia sobre la misma fila:
+
+| Equipos | Conexiones | Peticiones completas por segundo (varias corridas) |
+|---|---|---|
+| 1 | 1 | 23–32 |
+| 1 | 2 | 23–41 |
+| 1 | 5 | 13–28 |
+| 1 | 20 | 4–10 |
+| 1 | 60 | 1–6, con cierres que agotan 30 s de reintentos |
+| 6 | 6 (una por equipo) | 58–84 |
+| 6 | 12 (dos por equipo) | 34–60 |
+| 30 | 30 (una por equipo) | 78–99 |
+
+- **Por qué baja.** En *read committed*, cuando una sentencia encuentra la fila bloqueada, espera.
+  Cuando el dueño confirma, YugabyteDB despierta a todas las que esperaban. Una gana; las demás
+  reinician la sentencia con una pausa, y vuelven a competir. PostgreSQL, en cambio, revisa la fila
+  nueva sin reiniciar. Pasa igual con un `UPDATE` suelto a un solo tablet (185/s con 1 conexión,
+  18/s con 20), con `SELECT ... FOR UPDATE` y con *advisory locks*: no es un efecto de la reserva
+  con registro (ADR 0004).
+- **Distintos equipos sí escalan**, hasta el techo del clúster en esta máquina: entre 60 y 100
+  peticiones completas por segundo. Los nodos no saturan la CPU (55–75 % de un núcleo cada uno),
+  y desde dentro de la red de Docker los números son iguales.
+- **Recomendación para el gateway (#12).** No mandar a la base más de **una sentencia a la vez por
+  equipo** en cada instancia: un `asyncio.Lock` por `team_id` alrededor de la reserva, el cierre y
+  la liberación, nunca de la llamada al proveedor. Con 2 instancias, un equipo queda en unas
+  25–40 peticiones por segundo y no frena a los demás. El candado coordina, no guarda datos: el
+  gateway sigue sin estado. Sin él, la prueba de carga contra un solo equipo (informe §9) caería a
+  unas pocas peticiones por segundo.
+- **Alternativa descartada:** repartir el presupuesto de un equipo en *k* filas (por ejemplo
+  `budget / k` cada una) para dividir la contención. Sigue sin sobregasto, pero un 429 puede
+  llegar con saldo repartido entre filas que por separado no alcanzan, cambia la reserva del
+  informe (Figura 2) y complica la verificación de #19. No hace falta a este volumen.
+
+**Abrir muchas conexiones a la vez es lento.** Al abrir 60 conexiones YSQL simultáneas, varias
+tardaron más de 3 s: cada una arranca un proceso en el nodo y carga el catálogo. El pool del
+gateway debe abrirse al arrancar, no bajo carga.
+
+**Sin los hints, la reserva leía la tabla entera.** `team_usage` tiene una fila por equipo y mes, y
+con las estadísticas al día (`reltuples` = 1) el planificador estimaba más barato recorrerla
+completa que entrar por la clave: un `Seq Scan` que lee los 3 tablets en cada reserva, cierre y
+liberación, y cruza lecturas con las escrituras de otros equipos. En la demo hay 3 equipos, así
+que pasaría siempre. Por eso las sentencias fijan el plan ([Planes](#planes-lectura-por-clave-primaria)).
+
 ## Flujo y sentencias
 
 Parámetros de las sentencias:
@@ -218,9 +273,15 @@ Pasos (informe §5.2):
 3. Llamada a los proveedores (sin base de datos).
 4. **Cierre** si un proveedor respondió → 200. **Liberación** si todos fallaron → 502.
 
+Cada sentencia está en [`db/queries/`](../db/queries/), un archivo por sentencia y con el texto
+idéntico al de esta sección (lo comprueba `scripts/tests/test_flujo.py`). El flujo completo, con
+los reintentos de abajo, está implementado como referencia en
+[`scripts/flujo.py`](../scripts/flujo.py).
+
 ### 1. Autenticación
 
 ```sql
+/*+ IndexScan(api_keys api_keys_pkey) */
 SELECT team_id
 FROM   api_keys
 WHERE  key_hash = %(key_hash)s
@@ -234,6 +295,7 @@ petición en estado `reserved` ([ADR 0004](adr/0004-reserva-con-registro.md)). S
 toca ninguna fila, el `INSERT` no inserta nada.
 
 ```sql
+/*+ IndexScan(team_usage team_usage_pkey) */
 WITH reserva AS (
     UPDATE team_usage
     SET    spent = spent + %(estimated_cost)s
@@ -257,6 +319,7 @@ que dejó el primero, así que nunca se aprueban juntos dos gastos que superen e
 Solo cuando la reserva devolvió 0 filas: crea la fila del mes si aún no existe. Es idempotente.
 
 ```sql
+/*+ IndexScan(teams teams_pkey) */
 INSERT INTO team_usage (team_id, period, budget, spent)
 SELECT team_id, %(period)s, monthly_budget, 0
 FROM   teams
@@ -278,6 +341,7 @@ VALUES (%(request_id)s, %(team_id)s, %(period)s, %(model_alias)s, 'rejected_budg
 ```sql
 BEGIN;
 
+/*+ IndexScan(request_logs request_logs_pkey) NestLoop(c u) IndexScan(u team_usage_pkey) */
 -- (1) el log pasa de reserved a success y spent se ajusta con la estimación guardada en el log
 WITH cierre AS (
     UPDATE request_logs
@@ -315,6 +379,7 @@ gateway. Si falla el `INSERT` del payload, la transacción entera se deshace: el
 ### 4b. Liberación (502): una sentencia
 
 ```sql
+/*+ IndexScan(request_logs request_logs_pkey) NestLoop(l u) IndexScan(u team_usage_pkey) */
 WITH liberacion AS (
     UPDATE request_logs
     SET    status     = 'provider_error',
@@ -338,10 +403,38 @@ RETURNING u.spent;
 Se usa para resolver un error ambiguo (ver abajo):
 
 ```sql
+/*+ IndexScan(request_logs request_logs_pkey) */
 SELECT status
 FROM   request_logs
 WHERE  request_id = %(request_id)s;
 ```
+
+### Planes: lectura por clave primaria
+
+Las sentencias que leen o actualizan por clave llevan en la primera línea un *hint* de
+[pg_hint_plan](https://docs.yugabyte.com/preview/explore/query-1-performance/pg-hint-plan/), que
+viene activado en YugabyteDB: `IndexScan(tabla índice_pkey)` y, en el cierre y la liberación,
+`NestLoop` para entrar a `team_usage` con el equipo y el período que devuelve el log. Así el plan
+no depende del tamaño de las tablas ([por qué](#revisión-con-datos-reales-11)). Para que funcione:
+
+- El hint debe ser el **primer comentario** de la consulta. Detrás de un comentario `--`, se
+  ignora; por eso en `db/queries/` va antes del encabezado.
+- En PostgreSQL sin la extensión es un comentario más.
+
+`scripts/explicar_sentencias.py` corre `EXPLAIN (ANALYZE, DIST)` de cada sentencia dentro de una
+transacción que se deshace. Sale con error si alguna usa `Seq Scan`. Resultado, igual con tablas
+diminutas que con miles de filas:
+
+| Sentencia | Lecturas | Escrituras |
+|---|---|---|
+| autenticación | `api_keys_pkey`, 1 fila | — |
+| abrir período | `teams_pkey`, 1 fila | `team_usage` |
+| reserva | `team_usage_pkey`, 1 fila | `team_usage`, `request_logs` y su índice |
+| rechazo | — | `request_logs` y su índice |
+| cierre (1) | `request_logs_pkey` y `team_usage_pkey`, 1 fila cada una | `request_logs`, su índice y `team_usage` |
+| cierre (2) | — | `request_payloads` |
+| liberación | `request_logs_pkey` y `team_usage_pkey`, 1 fila cada una | `request_logs`, su índice y `team_usage` |
+| consultar petición | `request_logs_pkey`, 1 fila | — |
 
 ## Reintentos e idempotencia
 
@@ -364,10 +457,41 @@ sin cobrar dos veces:
 - Si el cierre no se puede confirmar después de los reintentos, el gateway responde 503 (fail
   closed) y la reserva queda en `reserved`.
 - El aislamiento efectivo por defecto en YugabyteDB 2025.2 es *read committed* (verificado con
-  `SHOW yb_effective_transaction_isolation_level`). En la ráfaga de validación, 60 reservas
-  concurrentes contra la misma fila no devolvieron ningún error.
-- La lista de códigos SQLSTATE que el gateway debe reintentar (#13) la entrega #11 en esta sección,
-  medida con el clúster de 3 nodos.
+  `SHOW yb_effective_transaction_isolation_level`), con espera ante conflictos
+  (`enable_wait_queues=true`). YSQL reintenta por su cuenta cada sentencia en conflicto, hasta
+  `yb_max_query_layer_retries` = 60 veces; si no lo resuelve, el error llega al cliente.
+
+### Errores que el gateway reintenta (#13)
+
+Medidos con `scripts/prueba_concurrencia.py`: con contención sobre un equipo y apagando
+`yb-node-2` en medio del flujo completo (dos corridas de 45–60 s).
+
+| Error | Cuándo apareció | ¿Se aplicó la sentencia? | Qué hacer |
+|---|---|---|---|
+| `40001` *could not serialize access due to concurrent update* o *Restart read required*, ambos con *(yb_max_query_layer_retries set to 60 are exhausted)* | 20 o más conexiones sobre la fila de un mismo equipo | no | repetir la sentencia |
+| `40P01` *deadlock detected* | no apareció; YugabyteDB lo documenta junto con `40001` | no | repetir |
+| `57014` *canceling statement due to statement timeout* | solo si la conexión fija `statement_timeout` (la prueba usa 10 s): contención o nodo caído | no | repetir |
+| `XX000` *GetTransactionStatus RPC (...) to `<ip>`:9100 timed out after 5.000s* | al apagar un nodo | incierto | repetir con la regla del error ambiguo |
+| Sin SQLSTATE: *server closed the connection unexpectedly*, *consuming input failed* (`OperationalError`); también clase `08` y `57P01`–`57P03` | al apagar el nodo de esa conexión | incierto (ambiguo) | conexión nueva y regla del error ambiguo |
+| Sin SQLSTATE: *connection timeout expired* (`ConnectionTimeout`), *connection failed* | al conectar mientras HAProxy aún no saca al nodo (≤ 3.5 s), o con muchas conexiones nuevas a la vez | no | conexión nueva |
+| `23505` en `request_logs_pkey` | reintento de una reserva o un rechazo que ya se había confirmado | sí | no es un error: seguir (tabla anterior) |
+| cualquier otro (`22xxx`, `23xxx`, `42xxx`...) | — | — | no reintentar: es un error de programación o de datos (500) |
+
+- **Reintentar `XX000` es seguro aquí.** YugabyteDB aconseja no reintentar errores internos,
+  porque no se sabe qué quedó aplicado. En este flujo cada escritura es idempotente por
+  `request_id` y por la condición `status = 'reserved'` (ADR 0004), así que repetirla con la regla
+  del error ambiguo nunca cobra dos veces. En una de las corridas, un `XX000` sin reintentar dejó
+  la petición en `reserved`, y su estimación quedó retenida en `spent` (fail closed).
+- **Plazo de los reintentos.** Al apagar un nodo, las escrituras se detuvieron unos **15 s** en
+  las dos corridas (de t=15 a 30 s y de t=8 a 23 s), mientras se movían los líderes de los tablets
+  de transacciones que estaban en ese nodo. Al volver el nodo hubo otros ~10 s con menos
+  peticiones por segundo, mientras los líderes regresan. Con un plazo de reintento menor, el
+  gateway responde 503 durante la conmutación: es *fail closed*, correcto, pero visible en la demo.
+  `flujo.py` reintenta hasta 30 s, con espera exponencial de 50 ms a 1 s. La medición formal con
+  carga es la de #18.
+- En las tres corridas con un nodo apagado, todo resultado confirmado al cliente quedó en la base
+  con su estado, `spent` cuadró exactamente con la suma de los costos y las reservas abiertas, y
+  nunca superó el presupuesto, ni siquiera con el presupuesto agotándose durante la falla.
 
 ## Lo que comprueba la verificación de integridad (#19)
 
@@ -396,3 +520,5 @@ Al final de una prueba sin reservas abiertas, la primera igualdad se reduce a la
 | API keys con SHA-256 sin sal, no con bcrypt o Argon2 | La sal y los hash lentos protegen contraseñas elegidas por personas, que se adivinan probando diccionarios. Una clave con 256 bits aleatorios no se puede adivinar ni probando. Además, el hash debe ser determinista para buscar la clave por PK en una lectura puntual; con sal habría que recorrer la tabla. |
 | Estados `reserved`, `success`, `provider_error`, `rejected_budget` | Son los tres resultados que exige el contrato de API, más el estado transitorio de la reserva. |
 | `SPLIT INTO n TABLETS` explícito en todas las tablas: 6 en las de logs, 3 en el resto | El clúster crea 1 tablet por tabla si no se indica, y la fragmentación horizontal no existiría a este volumen. Múltiplos de 3 para que los líderes queden parejos entre los nodos ([Distribución](#distribución-tablets-e-índices)). |
+| Hints de pg_hint_plan en las sentencias que leen por clave | Con pocas filas, el planificador prefiere recorrer la tabla entera: la reserva leía los 3 tablets de `team_usage` en cada petición. El hint fija la lectura por clave sin depender de las estadísticas ([Planes](#planes-lectura-por-clave-primaria)). |
+| Una sentencia a la vez por equipo en cada instancia del gateway (recomendación a #12) | En YugabyteDB, el ritmo de una fila muy disputada baja al subir la concurrencia (de 23–41 a 1–6 peticiones/s). Serializar en el gateway mantiene el techo de un equipo sin afectar a los demás ([Revisión](#revisión-con-datos-reales-11)). |
