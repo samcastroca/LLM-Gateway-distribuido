@@ -39,18 +39,33 @@ Detalle en [`docs/arquitectura.md`](docs/arquitectura.md):
 El modelo de datos está en [`docs/modelo-datos.md`](docs/modelo-datos.md) y la API, en
 [`docs/contrato-api.md`](docs/contrato-api.md).
 
-## Cómo levantarlo
+## Video de la demostración
 
-Requisitos: Docker con Compose (unos 6 GB de memoria para los contenedores),
-[uv](https://docs.astral.sh/uv/), y opcionalmente Ollama.
+[**demo-llm-gateway.mp4**](https://github.com/samcastroca/congenial-octo-guacamole/releases/download/demo-2026-12-08/demo-llm-gateway.mp4)
+(2 min 40 s, sin audio; [release](https://github.com/samcastroca/congenial-octo-guacamole/releases/tag/demo-2026-12-08)):
+el dashboard durante el escenario del informe §9. Carga con Locust contra el equipo de US$1,
+`docker stop yb-node-2` a mitad, el tráfico que sigue con un nodo caído, el presupuesto que frena con
+429 y una petición real con Ollama. 0 fallos e integridad TODO OK. El guion de la demo en vivo está en
+[`docs/sustentacion.md`](docs/sustentacion.md#guion-de-la-demo-en-vivo).
+
+## Cómo levantarlo desde cero
+
+Requisitos: Docker con Compose (unos 6 GB de memoria para los contenedores; con menos funciona,
+pero más lento), [uv](https://docs.astral.sh/uv/) y, para los modelos reales, Ollama y una clave de
+Gemini (opcionales). Desde la raíz del repo:
 
 ```bash
-cp .env.example .env       # completar GEMINI_API_KEY si se usa Gemini
-docker compose up -d --build --wait   # 3 nodos de YugabyteDB, HAProxy, dos gateways, Nginx y dashboard
-docker compose ps
-docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f db/schema.sql   # tablas
-docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f db/seed.sql     # equipos y precios
+cp .env.example .env                       # 1. configuración (GEMINI_API_KEY opcional)
+docker compose up -d --build --wait        # 2. 3 nodos de YugabyteDB, HAProxy, dos gateways, Nginx y dashboard
+docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f db/schema.sql   # 3. tablas
+docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f db/seed.sql     # 4. equipos y precios
+uv run --directory scripts generar_api_key.py crear soporte                          # 5. una API key
+curl localhost:8080/health                 # {"status":"ok","instance":"gateway-1","database":"ok"}
 ```
+
+Con volúmenes nuevos, el paso 2 tarda unos 2 minutos: YugabyteDB inicializa el clúster. Luego, abrir el
+dashboard en <http://localhost:8501> y hacer la primera petición (abajo). Para empezar otra vez desde
+cero: `docker compose down -v` (borra todos los datos) y repetir desde el paso 2.
 
 Para desarrollar el gateway sin el clúster: `DB_HOST=yb-dev` en `.env` y
 `docker compose --profile dev up -d --build --wait yb-dev nginx`
@@ -118,6 +133,43 @@ errores y reglas de costo en [`docs/contrato-api.md`](docs/contrato-api.md).
 - **Gemini** necesita una clave de [Google AI Studio](https://aistudio.google.com/apikey) en
   `GEMINI_API_KEY` dentro de `.env` (nunca en el repo). Sin clave, el eslabón de Gemini se salta y
   `chat-default` responde con Ollama o el mock.
+
+## Pruebas
+
+Cada servicio en Python tiene sus tests (`uv run pytest` y `uv run ruff check .` dentro de
+`gateway/`, `dashboard/`, `loadtest/` y `scripts/`); el CI los corre en cada PR. Con el sistema
+levantado:
+
+| Prueba | Comando | Qué demuestra |
+|---|---|---|
+| Carga con un nodo apagado (#20) | `uv run escenario.py` en `loadtest/` | el escenario del informe §9 en un comando: Locust por Nginx, `yb-node-2` apagado de t=40 a t=80, latencia por fase, tiempo de recuperación e integridad |
+| Fallos de nodos (#18) | `uv run --directory scripts prueba_fallos.py` | un nodo: las escrituras vuelven sin 503 y el nodo queda sincronizado; dos nodos: el gateway falla cerrado (503) sin cobrar |
+| Integridad (#19) | `uv run --directory scripts verificar_integridad.py` | sin sobregasto, `spent` = suma de costos, payload ⇔ éxito, y con `--respuestas` cada respuesta del cliente en la base |
+| Concurrencia (#11) | `uv run --directory scripts prueba_concurrencia.py reservas` | N reservas simultáneas nunca superan el presupuesto |
+
+### Resultados
+
+| Criterio (informe §9) | Resultado |
+|---|---|
+| Disponibilidad | ~39 000 peticiones en 14 corridas de carga con `yb-node-2` apagado: 0 fallos, salvo 4 respuestas 503 con el plazo de reintentos anterior de 30 s (resuelto en #49) y un 502 de Nginx en una corrida. El tráfico vuelve a la base en 14–18 s, con el nodo todavía apagado |
+| Sin sobregasto | el equipo de US$1 quedó en US$0.995355: la siguiente reserva ya no cabía y el gateway respondió 429 |
+| Sin pérdida de datos | en cada corrida, éxitos en la base = respuestas 200 del cliente, sin reservas colgadas |
+| Recuperación | el nodo vuelve sano 8–13 s después del `docker start` y sincronizado en 5–6 s más |
+| Fail closed | con dos nodos caídos, 503 a los ~60 s (`DB_RETRY_DEADLINE`), sin cobrar ni registrar |
+
+Detalle, mediciones y cómo reproducirlas: [`docs/pruebas.md`](docs/pruebas.md).
+
+## Documentación
+
+| Documento | Contenido |
+|---|---|
+| [`docs/arquitectura.md`](docs/arquitectura.md) | componentes, flujo de una petición con su SQL, comportamiento ante fallos, distribución de los datos |
+| [`docs/modelo-datos.md`](docs/modelo-datos.md) | contrato de datos: tablas, sharding, sentencias, reintentos e idempotencia |
+| [`docs/contrato-api.md`](docs/contrato-api.md) | contrato de la API: endpoints, errores, alias, regla de costo |
+| [`docs/pruebas.md`](docs/pruebas.md) | pruebas de carga, fallos e integridad, con resultados |
+| [`docs/sustentacion.md`](docs/sustentacion.md) | guion de la demo en vivo, plan B y preguntas de ensayo |
+| [`docs/adr/`](docs/adr/README.md) | decisiones de diseño y desvíos del informe |
+| `gateway/`, `dashboard/`, `loadtest/`, `scripts/`, `db/`, `infra/*` | un `README.md` por componente |
 
 ## Estado por etapa
 

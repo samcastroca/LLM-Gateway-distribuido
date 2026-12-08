@@ -117,6 +117,14 @@ Las corridas se hicieron una tras otra con el mismo equipo. Para que la verifica
 sume los éxitos de la corrida anterior (su margen por defecto es de 60 s), `escenario.py` le pasa
 ahora la ventana exacta de cada corrida.
 
+### Un 502 de Nginx (pendiente)
+
+En la primera grabación del video (#22, con el clúster recién creado), 1 de 1175 peticiones recibió
+un **502 de Nginx**: `recv() failed (104: Connection reset by peer) while reading response header
+from upstream` desde `gateway-1`, en el segundo del apagado de `yb-node-2`. El gateway no registró
+ninguna excepción ni se reinició, y la verificación de integridad dio TODO OK (la petición no tiene
+`X-Request-Id`, así que no se puede cruzar). No se repitió en las otras 13 corridas.
+
 ## Fallos de nodos (#18)
 
 [`scripts/prueba_fallos.py`](../scripts/README.md#fallos-de-nodos-prueba_fallospy-18), con el

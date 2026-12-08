@@ -47,7 +47,9 @@ x-gateway: &gateway
     interval: 10s
     timeout: 5s
     retries: 3
-    start_period: 90s
+    # Con volúmenes nuevos el clúster tarda ~2 min en inicializarse: los fallos de /health en ese
+    # tiempo no cuentan, así `docker compose up --wait` espera en lugar de fallar en un arranque limpio.
+    start_period: 300s
     start_interval: 3s
 
 services:
