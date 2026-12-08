@@ -99,9 +99,9 @@ errores y reglas de costo en [`docs/contrato-api.md`](docs/contrato-api.md).
 
 | Etapa | Contenido | Estado |
 |---|---|---|
-| 0 · Contratos | modelo de datos y contrato de API acordados | pendiente |
-| 1 · Base | clúster de 3 nodos + HAProxy; esqueleto del gateway y proveedor mock | pendiente |
-| 2 · Modelo y gateway básico | esquema y datos de prueba; API keys y endpoint compatible con OpenAI | pendiente |
+| 0 · Contratos | modelo de datos y contrato de API acordados | completa |
+| 1 · Base | clúster de 3 nodos + HAProxy; esqueleto del gateway y proveedor mock | completa |
+| 2 · Modelo y gateway básico | esquema y datos de prueba; API keys y endpoint compatible con OpenAI | completa |
 | 3 · Integración | reserva atómica y cierre; reintentos, dos instancias y Nginx | pendiente |
 | 4 · Funcionalidades | consultas y dashboard; Ollama y Gemini con conmutación | pendiente |
 | 5 · Pruebas | fallos de nodos, integridad, carga con Locust | pendiente |
