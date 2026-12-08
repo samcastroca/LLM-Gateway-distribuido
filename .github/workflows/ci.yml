@@ -14,7 +14,7 @@ jobs:
         working-directory: gateway
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2 # no publica etiqueta flotante v10
         with:
           enable-cache: true
       - run: uv sync --locked
