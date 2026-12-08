@@ -28,6 +28,9 @@ Son la respuesta a la pregunta problema y lo que se defiende en la sustentación
 
 - **Reserva atómica**: el saldo se verifica y descuenta en una sola sentencia condicional
   (`UPDATE ... WHERE spent + :costo <= budget RETURNING`). Cero filas actualizadas → 429.
+- **Estimación como cota superior**: la reserva cuenta la entrada en bytes UTF-8 con el precio
+  máximo de la cadena del alias, y el gateway siempre reenvía el límite de salida al proveedor; así
+  el costo real nunca supera lo reservado. Regla exacta en `docs/contrato-api.md`.
 - **Cierre en una transacción**: ajuste de la reserva + `request_logs` + `request_payloads` juntos.
   Si todos los proveedores fallan, la reserva se libera.
 - **Gateway sin estado**: presupuestos, consumo y claves viven solo en la base.
