@@ -12,6 +12,7 @@ y nodo único de desarrollo (ADR 0002). Los servicios están en
 | Imagen | `yugabytedb/yugabyte:2025.2.9.1-b3` (línea 2025.2, soporte largo). Fijada en `docker-compose.yml`. |
 | Nodos | `yb-node-1`, `yb-node-2`, `yb-node-3`: nombre de contenedor y de host fijos. Cada uno corre un master y un tablet server. |
 | Datos | Un volumen nombrado por nodo (`llm-gateway_yb-node-N-data`), montado en `/home/yugabyte/yb_data`. |
+| SQL del repo | `./db` montada de solo lectura en `/home/yugabyte/db`: `ysqlsh -f db/schema.sql` desde cualquier nodo ([`db/README.md`](../../db/README.md)). |
 | Red | La red interna de Compose, `llm-gateway_default`. Los nodos se anuncian por nombre de host, así que el clúster sobrevive a que Docker les cambie la IP. |
 | Zonas | Cada nodo está en su propia zona (`docker.local.zone1..3`). Al unirse el tercer nodo, `yugabyted` fija RF = 3 con una réplica por zona: **cada nodo guarda una copia completa** y el clúster tolera perder uno. |
 | Salud | Un nodo está *healthy* si responde `SELECT 1` por YSQL. Eso exige quórum de masters, así que con dos nodos caídos el tercero queda *unhealthy*, como corresponde. |

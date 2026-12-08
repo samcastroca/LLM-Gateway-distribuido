@@ -17,6 +17,8 @@ proyecto, cada vez que una revisión de PR deja una duda.
 - ¿Por qué el sistema es CP y no AP? ¿Qué ve un cliente cuando caen dos nodos?
 - ¿Por qué `request_logs` se fragmenta por `request_id` y no por equipo?
 - ¿Qué gana la fragmentación vertical `request_logs` / `request_payloads`?
+- ¿Por qué cada tabla declara `SPLIT INTO n TABLETS` y por qué 6 en `request_logs`?
+- ¿Por qué el índice de fechas es por rango y no `HASH`, y qué punto caliente crea?
 - ¿Qué hace HAProxy que el driver no haga solo?
 - ¿Cuánto tarda HAProxy en sacar de rotación un nodo apagado y de qué parámetros depende?
 - ¿Por qué estimar la entrada en bytes y reenviar siempre el límite de salida garantiza que el

@@ -2,6 +2,74 @@
 
 Responsable: @LuisCastillo04. Contrato en [`docs/modelo-datos.md`](../docs/modelo-datos.md).
 
-- `schema.sql`: tablas, PK y sharding (#7)
+- `schema.sql`: tablas, PK, tablets e índices (#7)
 - `seed.sql`: equipos, precios y datos de prueba (#8)
 - `queries/`: reserva, cierre, liberación (#11) y consultas del dashboard (#15)
+
+La carpeta se monta de solo lectura en cada nodo de YugabyteDB (`/home/yugabyte/db`), así los
+archivos se ejecutan con el `ysqlsh` del propio nodo y una ruta relativa. El mismo comando sirve en
+PowerShell y en Git Bash.
+
+## Aplicar el esquema
+
+Desde la raíz del repo, con el clúster levantado (`docker compose up -d --wait`):
+
+```bash
+docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f db/schema.sql
+```
+
+Cualquier nodo vivo sirve: si `yb-node-1` está apagado, usar `yb-node-2` en los dos lugares.
+
+En el nodo de desarrollo (ADR 0002):
+
+```bash
+docker compose --profile dev up -d --wait yb-dev
+docker exec yb-dev bin/ysqlsh -h yb-dev -v ON_ERROR_STOP=1 -f db/schema.sql
+```
+
+El esquema es **idempotente** (`IF NOT EXISTS`): se puede aplicar las veces que haga falta. La
+segunda vez solo avisa que cada tabla ya existe. No modifica tablas existentes: si una tabla cambia
+de forma, hay que recrearla, porque `CREATE TABLE IF NOT EXISTS` no la altera. Para empezar de
+cero, borrar los datos con `docker compose down -v`.
+
+## Qué crea
+
+| Tabla | PK | Tablets | Contenido |
+|---|---|---|---|
+| `teams` | `team_id HASH` | 3 | equipos y presupuesto mensual |
+| `api_keys` | `key_hash HASH` | 3 | hash SHA-256 de cada clave y su estado |
+| `team_usage` | `team_id HASH, period ASC` | 3 | presupuesto y gasto por equipo y mes (la fila de la reserva) |
+| `model_prices` | `(provider, model) HASH` | 3 | precio por millón de tokens de cada modelo |
+| `request_logs` | `request_id HASH` | 6 | metadatos de cada petición (fragmentación horizontal) |
+| `request_payloads` | `request_id HASH` | 6 | textos de cada petición (fragmentación vertical) |
+
+Más el índice `request_logs_created_at_idx` para las series de tiempo del dashboard. El porqué de
+cada número de tablets y del índice está en
+[`docs/modelo-datos.md`](../docs/modelo-datos.md#distribución-tablets-e-índices).
+
+## Ver la distribución
+
+Tablets de una tabla, con su rango de hash, el nodo líder y los seguidores:
+
+```bash
+M=yb-node-1:7100,yb-node-2:7100,yb-node-3:7100
+docker exec yb-node-1 bin/yb-admin -master_addresses $M list_tablets ysql.yugabyte request_logs 0 include_followers
+```
+
+```
+Tablet-UUID  Range                         Leader-IP       Followers
+59cad808...  hash_split: [0x0000, 0x2AA9]  yb-node-1:9100  yb-node-2:9100,yb-node-3:9100
+9f2e8c80...  hash_split: [0x2AAA, 0x5554]  yb-node-1:9100  yb-node-2:9100,yb-node-3:9100
+5526ec08...  hash_split: [0x5555, 0x7FFF]  yb-node-3:9100  yb-node-2:9100,yb-node-1:9100
+8f5869d7...  hash_split: [0x8000, 0xAAA9]  yb-node-3:9100  yb-node-1:9100,yb-node-2:9100
+bf8ac109...  hash_split: [0xAAAA, 0xD554]  yb-node-2:9100  yb-node-1:9100,yb-node-3:9100
+68c713b0...  hash_split: [0xD555, 0xFFFF]  yb-node-2:9100  yb-node-3:9100,yb-node-1:9100
+```
+
+A qué tablet va cada fila: `yb_hash_code` de la PK, comparado con esos rangos.
+
+```sql
+SELECT request_id, yb_hash_code(request_id) FROM request_logs LIMIT 5;
+```
+
+También en la UI del master: <http://localhost:7000> → *Tables* → `request_logs`.

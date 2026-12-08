@@ -58,6 +58,8 @@ Se agregan aquí cuando el issue que los crea se fusiona.
   `localhost:5434`).
 - HAProxy: YSQL del clúster en `localhost:15433` (dentro de Compose, `haproxy:5433`);
   estadísticas en <http://localhost:8404>. Tras cambiar `haproxy.cfg`: `docker compose restart haproxy`.
+- Esquema (idempotente): `docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f
+  db/schema.sql` (en desarrollo, `yb-dev` en los dos lugares). `db/` está montada en cada nodo.
 
 ## Cómo se trabaja
 

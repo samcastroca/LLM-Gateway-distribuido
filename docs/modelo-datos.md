@@ -17,7 +17,7 @@ con psycopg tal como está escrita aquí, y una ráfaga de 60 reservas concurren
 | Costo de una petición | `(tokens_entrada × input_usd_per_mtok + tokens_salida × output_usd_per_mtok) / 1 000 000` |
 | Período | `DATE` con el primer día del mes en UTC (`2026-12-01`). |
 | Identificadores | `UUID`. `request_id` lo genera el gateway y es el `X-Request-Id` del contrato de API. |
-| Fragmentación | Toda PK declara `HASH` de forma explícita. |
+| Fragmentación | Toda PK declara `HASH` de forma explícita y cada tabla fija su número de tablets ([Distribución](#distribución-tablets-e-índices)). |
 | Parámetros | Formato de psycopg, `%(nombre)s`: el gateway y `db/queries/*.sql` usan el texto tal cual. |
 
 Un precio con 6 decimales por tokens enteros, dividido por 10⁶, da exactamente 12 decimales. Así
@@ -116,8 +116,9 @@ registrados, y #19 puede comparar con `=`. El gateway calcula con `decimal.Decim
 - `CHECK (status = 'success' OR cost = 0)`.
 - `CHECK` de no negativos en `estimated_cost`, `cost`, tokens, `attempts` y `latency_ms`.
 - Sin clave foránea a `teams` (ver [Decisiones](#decisiones)).
-- Índices secundarios (consultas del dashboard por equipo y fecha) y `SPLIT INTO n TABLETS`: los
-  fija #7 y se anotan aquí.
+- Índice `request_logs_created_at_idx` sobre `(created_at DESC) INCLUDE (team_id, status,
+  provider, latency_ms, cost)`, para las series de tiempo del dashboard (ver
+  [Distribución](#distribución-tablets-e-índices)).
 
 ### `request_payloads` — textos de cada petición (fragmentación vertical)
 
@@ -145,6 +146,42 @@ Una fila que sigue en `reserved` después de terminada la petición es una **res
 gateway cayó entre la reserva y el cierre, o respondió 503 porque no pudo cerrar. La reserva queda
 retenida a propósito, porque no se sabe si el proveedor llegó a cobrar: puede provocar algún 429 de
 más, pero nunca un sobregasto. Nada la libera de forma automática; #19 la reporta.
+
+## Distribución: tablets e índices
+
+Sin `SPLIT`, el clúster crea **un solo tablet por tabla** (`ysql_num_tablets=1`) y solo lo divide
+cuando crece, con umbrales que la demo nunca alcanza. Por eso cada tabla fija su número de tablets
+en `db/schema.sql`:
+
+| Tabla | PK (fragmentación) | Tablets | Por qué |
+|---|---|---|---|
+| `teams`, `api_keys`, `model_prices` | `HASH` | 3 | uno por nodo: el líder de cada tablet queda en un nodo distinto |
+| `team_usage` | `team_id HASH, period ASC` | 3 | reparte entre los nodos las filas calientes (la reserva) de equipos distintos |
+| `request_logs` | `request_id HASH` | 6 | dos por nodo: si cae uno, sus dos líderes se reparten uno a cada sobreviviente y la carga sigue pareja |
+| `request_payloads` | `request_id HASH` | 6 | la tabla más pesada en bytes; mismo criterio que `request_logs` |
+
+Medido en el clúster de 3 nodos: los líderes quedan repartidos uno por nodo en las tablas de 3
+tablets y dos por nodo en las de 6, con las otras dos réplicas de cada tablet en los nodos
+restantes. 6000 registros de **un mismo equipo** cayeron 990–1037 en cada uno de los 6 tablets de
+`request_logs`: un equipo con mucho tráfico no carga un solo nodo. Con `docker stop yb-node-2`,
+a los 5 s sus dos líderes ya estaban en los otros nodos (3 y 3); al encenderlo, en 10 s el master
+le devolvió dos (2, 2, 2).
+
+**Índice `request_logs_created_at_idx`** — `(created_at DESC) INCLUDE (team_id, status, provider,
+latency_ms, cost)`:
+
+- Sirve a las series de tiempo del dashboard (#15): peticiones por minuto, latencia y errores de la
+  última hora, de todos los equipos o de uno (el filtro por equipo se evalúa sobre el índice). Las
+  dos formas se resuelven con un `Index Only Scan`, sin leer la tabla.
+- Es por rango (`DESC`) y no por `HASH`, porque un índice hash no sirve para rangos de fechas.
+- Costo: cada reserva escribe también una entrada del índice, y el cierre la actualiza (cambian
+  columnas incluidas). Como las fechas crecen siempre, las escrituras caen en el último tablet del
+  índice (punto caliente). A este volumen no importa, y YugabyteDB divide el tablet si crece. Con
+  mucho más tráfico, la alternativa sería un índice con un prefijo de *bucket*
+  (`yb_hash_code(request_id) % n`) que reparta las escrituras, a cambio de consultas más
+  complejas.
+- No hay índice `(team_id, created_at)`: concentraría todas las escrituras de un equipo en un
+  mismo tablet, justo lo que evita la PK por `request_id`.
 
 ## Flujo y sentencias
 
@@ -351,3 +388,4 @@ Al final de una prueba sin reservas abiertas, la primera igualdad se reduce a la
 | `request_logs` y `request_payloads` sin claves foráneas | En PostgreSQL y YSQL, cada `INSERT` con FK bloquea (`FOR KEY SHARE`) la fila referida. Todas las peticiones de un equipo tomarían ese bloqueo sobre la misma fila de `teams`, y cada transacción de reserva y de cierre sumaría otro tablet. Los equipos no se borran (no hay interfaz de administración), el `team_id` sale de `api_keys`, que sí tiene FK, y #19 verifica la correspondencia logs ↔ payloads. |
 | La partición por mes de `request_logs` queda **fuera** (opcional en el informe §6) | En YSQL, como en PostgreSQL, la PK de una tabla particionada debe incluir la columna de partición, y cada búsqueda por `request_id` sin el mes recorrería todas las particiones. Su ventaja, borrar meses viejos de un golpe, no se nota en una demo que dura horas. La fragmentación por hash ya reparte la carga. Si se agregara, sería `PARTITION BY LIST (period)` con PK `(request_id HASH, period)`. |
 | Estados `reserved`, `success`, `provider_error`, `rejected_budget` | Son los tres resultados que exige el contrato de API, más el estado transitorio de la reserva. |
+| `SPLIT INTO n TABLETS` explícito en todas las tablas: 6 en las de logs, 3 en el resto | El clúster crea 1 tablet por tabla si no se indica, y la fragmentación horizontal no existiría a este volumen. Múltiplos de 3 para que los líderes queden parejos entre los nodos ([Distribución](#distribución-tablets-e-índices)). |
