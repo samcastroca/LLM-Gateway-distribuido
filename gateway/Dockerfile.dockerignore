@@ -1,0 +1,9 @@
+# Contexto de build: la raíz del repo (ver docker-compose.yml). Solo entra lo que usa el gateway.
+*
+!gateway
+!db/queries
+gateway/.venv
+gateway/**/__pycache__
+gateway/.pytest_cache
+gateway/.ruff_cache
+gateway/tests

@@ -2,14 +2,17 @@
 
 import time
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
 from app.aliases import ALIASES
 from app.auth import require_team
+from app.billing import actual_cost, estimate_cost
 from app.config import Settings, get_settings
-from app.errors import all_providers_failed, invalid_request, model_not_found
+from app.errors import all_providers_failed, budget_exceeded, invalid_request, model_not_found
+from app.ledger import Ledger, Reservation, get_ledger
 from app.providers import ChatRequest, Provider, ProviderError
 from app.schemas import ChatCompletionRequest
 
@@ -21,6 +24,10 @@ UNSUPPORTED = ("tools", "tool_choice", "functions", "function_call")
 def get_providers(request: Request) -> dict[str, Provider]:
     """Dependencia de FastAPI: los proveedores que creó el lifespan, por nombre."""
     return request.app.state.providers
+
+
+def elapsed_ms(started: float) -> int:
+    return round((time.monotonic() - started) * 1000)
 
 
 def output_limit(body: ChatCompletionRequest, settings: Settings) -> int:
@@ -61,16 +68,33 @@ async def chat_completions(
     team_id: Annotated[uuid.UUID, Depends(require_team)],
     settings: Annotated[Settings, Depends(get_settings)],
     providers: Annotated[dict[str, Provider], Depends(get_providers)],
+    ledger: Annotated[Ledger, Depends(get_ledger)],
 ) -> dict:
+    started = time.monotonic()
     validate_supported(body)
     max_tokens = output_limit(body, settings)
     if body.model not in ALIASES:
         raise model_not_found(body.model)
     provider_name, model = ALIASES[body.model]
 
+    messages = [{"role": m.role, "content": m.content} for m in body.messages]
+
+    # Paso 2: reserva atómica. El precio se lee una vez y sirve para estimar y para cobrar.
+    price = await ledger.price(provider_name, model)
+    reservation = Reservation(
+        request_id=uuid.UUID(request.state.request_id),
+        team_id=team_id,
+        period=datetime.now(UTC).date().replace(day=1),  # una vez por petición (contrato)
+        model_alias=body.model,
+        estimated_cost=estimate_cost(messages, max_tokens, price, settings.message_overhead_tokens),
+    )
+    if not await ledger.reserve(reservation, latency_ms=elapsed_ms(started)):
+        raise budget_exceeded()
+
+    # Paso 3: proveedor (sin base de datos).
     chat_request = ChatRequest(
         model=model,
-        messages=[{"role": m.role, "content": m.content} for m in body.messages],
+        messages=messages,
         max_tokens=max_tokens,  # siempre se envía: el costo real nunca supera lo reservado
         temperature=body.temperature,
         top_p=body.top_p,
@@ -79,7 +103,25 @@ async def chat_completions(
     try:
         result = await providers[provider_name].complete(chat_request)
     except ProviderError as exc:
+        # Paso 4b: liberación.
+        await ledger.release(
+            reservation, attempts=1, latency_ms=elapsed_ms(started), error=str(exc)
+        )
         raise all_providers_failed() from exc
+
+    # Paso 4a: cierre en una transacción. Si la base falla aquí: 503 y la reserva queda retenida.
+    await ledger.settle(
+        reservation,
+        provider=provider_name,
+        model=result.model,
+        prompt_tokens=result.prompt_tokens,
+        completion_tokens=result.completion_tokens,
+        cost=actual_cost(result.prompt_tokens, result.completion_tokens, price),
+        attempts=1,
+        latency_ms=elapsed_ms(started),
+        messages=messages,
+        response=result.content,
+    )
 
     return {
         "id": f"chatcmpl-{request.state.request_id}",

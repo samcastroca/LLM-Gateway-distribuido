@@ -23,6 +23,9 @@ def create_pool(settings: Settings) -> AsyncConnectionPool:
     return AsyncConnectionPool(
         conninfo,
         open=False,
+        # Cada sentencia confirma sola (la reserva queda firme antes de llamar al proveedor);
+        # el cierre abre su propia transacción.
+        kwargs={"autocommit": True},
         min_size=1,
         max_size=10,
         # Espera máxima por una conexión libre: con la base caída, fail closed en segundos.

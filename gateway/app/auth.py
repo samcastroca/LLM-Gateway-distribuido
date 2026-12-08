@@ -10,14 +10,7 @@ from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from app.db import get_pool
 from app.errors import database_unavailable, invalid_api_key
-
-# Copiada de docs/modelo-datos.md («Autenticación»): lectura puntual por PK, sin caché.
-AUTH_SQL = """
-SELECT team_id
-FROM   api_keys
-WHERE  key_hash = %(key_hash)s
-  AND  status   = 'active';
-"""
+from app.sql import SQL
 
 
 def hash_api_key(key: str) -> str:
@@ -42,7 +35,7 @@ async def require_team(
         raise invalid_api_key()
     try:
         async with pool.connection() as conn:
-            cursor = await conn.execute(AUTH_SQL, {"key_hash": hash_api_key(token)})
+            cursor = await conn.execute(SQL["authenticate"], {"key_hash": hash_api_key(token)})
             row = await cursor.fetchone()
     except (psycopg.Error, PoolTimeout, OSError) as exc:
         raise database_unavailable() from exc

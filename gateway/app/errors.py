@@ -55,6 +55,17 @@ def model_not_found(alias: str) -> APIError:
     )
 
 
+def budget_exceeded() -> APIError:
+    # Reintentar no sirve: el saldo no vuelve solo. x-should-retry evita que el SDK repita.
+    return APIError(
+        429,
+        "insufficient_quota",
+        "budget_exceeded",
+        "El presupuesto del equipo no alcanza para esta petición.",
+        headers={"x-should-retry": "false"},
+    )
+
+
 def all_providers_failed() -> APIError:
     # Sin x-should-retry: el SDK aplica su política por defecto para un 5xx.
     return APIError(

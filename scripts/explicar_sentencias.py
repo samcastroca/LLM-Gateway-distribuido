@@ -83,6 +83,7 @@ def main(argv=None) -> int:
 
     pasos = [
         ("authenticate", {"key_hash": "0" * 64}),
+        ("model_price", {"provider": "mock", "model": "mock-1"}),
         ("open_period", base),  # crea el período del equipo nuevo
         ("reserve", cerrada),
         ("reserve", liberada),

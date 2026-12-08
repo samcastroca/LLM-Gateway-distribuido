@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # Límite de tokens de salida si el cliente no envía ninguno, y máximo aceptado (contrato)
     default_max_tokens: int = Field(512, gt=0)
     max_tokens_limit: int = Field(4096, gt=0)
+    # Tokens de plantilla por mensaje sumados a la estimación de entrada (regla de costo)
+    message_overhead_tokens: int = Field(16, ge=0)
     # Proveedor simulado (pruebas de carga)
     mock_latency_ms: int = Field(200, ge=0)
     mock_error_rate: float = Field(0.0, ge=0, le=1)

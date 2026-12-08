@@ -90,7 +90,9 @@ services:
 
   # --- Gateway (issue #5). DB_HOST: haproxy en el sistema completo, yb-dev en desarrollo ---
   gateway:
-    build: ./gateway
+    build:
+      context: .  # la raíz: la imagen incluye db/queries/
+      dockerfile: gateway/Dockerfile
     container_name: gateway
     restart: unless-stopped
     environment:
@@ -103,6 +105,7 @@ services:
       GATEWAY_INSTANCE: gateway-1
       DEFAULT_MAX_TOKENS: ${DEFAULT_MAX_TOKENS:-512}
       MAX_TOKENS_LIMIT: ${MAX_TOKENS_LIMIT:-4096}
+      MESSAGE_OVERHEAD_TOKENS: ${MESSAGE_OVERHEAD_TOKENS:-16}
       MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-200}
       MOCK_ERROR_RATE: ${MOCK_ERROR_RATE:-0.0}
     ports:
