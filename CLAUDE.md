@@ -88,6 +88,8 @@ Se agregan aquí cuando el issue que los crea se fusiona.
   `loadtest/results/<fecha>/resumen.md`.
 - Demo (#22): guion paso a paso y plan B en `docs/sustentacion.md`; video de respaldo en el release
   `demo-2026-12-08`. Antes de la demo, `docker compose down -v` y desde cero (la demo gasta el US$1).
+- Prueba a mano con LangChain (#64): `uv run ejemplos/prueba_langchain.py` con `API_KEY` exportada
+  (presupuesto en vivo; `--agente` para herramientas). Cómo apagar nodos mientras corre: `ejemplos/README.md`.
 - Caché de respuestas (#24, opcional): `CACHE_TTL_S=300` en `.env` (0 = apagada, por defecto) y
   recrear los gateways; la respuesta trae `X-Gateway-Cache: hit|miss`. ADR 0005.
 - API keys desde el dashboard (#58): página «API keys», activa solo con `DASHBOARD_ADMIN_PASSWORD`
