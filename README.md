@@ -35,7 +35,7 @@ Detalle en [`docs/arquitectura.md`](docs/arquitectura.md), modelo de datos en
 
 ## Cómo levantarlo
 
-_El gateway (#5) y HAProxy (#4) completan esta sección._
+_El gateway (#5) completa esta sección._
 
 Requisitos: Docker con Compose (unos 6 GB de memoria para los contenedores),
 [uv](https://docs.astral.sh/uv/), y opcionalmente Ollama.
@@ -48,11 +48,14 @@ docker compose ps
 
 | En el host | Qué es |
 |---|---|
+| `localhost:15433` | YSQL del clúster a través de HAProxy (usuario y base `yugabyte`) |
+| <http://localhost:8404> | estadísticas de HAProxy: estado UP/DOWN de cada nodo |
 | <http://localhost:7000> (`:7001`, `:7002`) | UI del master de YugabyteDB en `yb-node-1` (`-2`, `-3`) |
 | `localhost:5434` | YSQL del nodo de desarrollo `yb-dev` (solo con `--profile dev`) |
 
 Detalle del clúster, comandos de estado y tiempos medidos en
-[`infra/yugabyte/README.md`](infra/yugabyte/README.md).
+[`infra/yugabyte/README.md`](infra/yugabyte/README.md); el balanceo de la base, en
+[`infra/haproxy/README.md`](infra/haproxy/README.md).
 
 ## Estado por etapa
 
