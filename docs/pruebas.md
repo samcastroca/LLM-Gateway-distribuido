@@ -35,6 +35,7 @@ Corridas hasta ahora, siempre con `yb-node-2` apagado a mitad:
 | `prueba_concurrencia.py ciclo`: 6 equipos, 60 s, nodo apagado de t=15 a t=40 | **TODO OK**: 3026 `success` = 3026 respuestas 200, y `spent` cuadra exacto |
 | gateway (#12) y Locust con 20 usuarios en 75 s, nodo apagado de t=20 a t=45, **sin** `--stop-timeout` | 440 `success` y 422 respuestas 200. Las 18 de diferencia se crearon en los últimos 3 s: Locust cortó a los usuarios con la petición en vuelo |
 | la misma prueba, con `--stop-timeout 60` | **682 = 682**; gasto, presupuesto y payloads cuadran. Falla «sin reservas colgadas»: 6 peticiones respondieron 503 en el cierre durante la caída y quedaron en `reserved`, porque el gateway todavía no reintenta (#13) |
+| la misma prueba, con `--stop-timeout 60` y los reintentos de #13 | **TODO OK**: 997 peticiones sin un solo error, 997 `success` = 997 respuestas 200 y ninguna reserva colgada. La más lenta tardó 17.7 s, mientras el gateway reintentaba durante la conmutación |
 
 ## Cómo reproducir
 
