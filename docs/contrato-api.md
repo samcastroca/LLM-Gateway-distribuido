@@ -257,8 +257,15 @@ respuesta = client.chat.completions.create(
 print(respuesta.choices[0].message.content, respuesta.usage)
 ```
 
-## A verificar en la implementación
+## Medido con los proveedores reales (#16)
 
-- **Gemini y los tokens de razonamiento** (#16): comprobar que, en el endpoint compatible,
-  `max_completion_tokens` acota también los tokens de razonamiento facturados y que `usage` llega
-  siempre. Si no, ajustar la regla de costo en este contrato antes de integrar Gemini.
+- **Gemini** (`gemini-3.5-flash-lite`, endpoint compatible, diciembre de 2026): en 7 respuestas
+  `usage` llegó siempre, con `total_tokens = prompt_tokens + completion_tokens`, y la salida nunca
+  superó `max_tokens` (20 → 16 tokens y 80 → 76 tokens con `finish_reason=length`; sin recorte,
+  de 34 a 381). El razonamiento de Gemini 3 no se factura aparte del límite, así que la cota
+  superior se cumple. Si algún día `total_tokens` superara `prompt + completion`, la regla de
+  arriba lo cobra igual.
+- **Ollama** (`llama3.2:1b`): `usage` estándar; `max_tokens` se traduce a `num_predict`, que
+  también acota el razonamiento.
+- Gemini respondió una vez **503 `UNAVAILABLE`** («high demand»): es un fallo de proveedor y
+  `chat-default` pasa a Ollama.
