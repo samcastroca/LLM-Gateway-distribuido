@@ -45,9 +45,9 @@ sequenceDiagram
 
 | Falla | Qué pasa | Qué hace el gateway |
 |---|---|---|
-| Cae 1 nodo | Cada tablet conserva 2 de 3 réplicas (mayoría Raft); los líderes del nodo caído se reeligen en segundos. HAProxy lo marca DOWN en ~3 s y deja de enviarle conexiones. Las transacciones que tocan varios tablets (reserva, cierre) se detuvieron unos 15 s, hasta que se movieron los líderes de los tablets de transacciones ([medido en #11](modelo-datos.md#errores-que-el-gateway-reintenta-13)). | Reintenta con backoff acotado las operaciones afectadas; si se acaba el plazo, 503. |
+| Cae 1 nodo | Cada tablet conserva 2 de 3 réplicas (mayoría Raft); los líderes del nodo caído se reeligen en segundos. HAProxy lo marca DOWN en ~3 s y deja de enviarle conexiones. Las transacciones que tocan varios tablets (reserva, cierre) se detuvieron unos 15 s, hasta que se movieron los líderes de los tablets de transacciones ([medido en #11](modelo-datos.md#errores-que-el-gateway-reintenta-13)). | Reintenta cada paso como unidad completa, con espera de 50 ms a 1 s, hasta `DB_RETRY_DEADLINE` (30 s); si se acaba el plazo, 503. Con tráfico, las peticiones en curso tardaron hasta ~16 s y ninguna falló (medido en #13). |
 | Vuelve el nodo | Conserva sus datos por su volumen y se pone al día. Durante ~10 s hay menos peticiones por segundo, mientras los líderes vuelven a repartirse. | Nada. |
-| Caen 2 nodos | Se pierde la mayoría: no hay escrituras. El nodo que queda tampoco completa conexiones YSQL, así que HAProxy marca los tres DOWN y cierra al instante las conexiones nuevas. | Fail closed: 503, nunca aprueba sin registrar. |
+| Caen 2 nodos | Se pierde la mayoría: no hay escrituras. El nodo que queda tampoco completa conexiones YSQL, así que HAProxy marca los tres DOWN y cierra al instante las conexiones nuevas. | Fail closed: reintenta hasta el plazo y responde 503 `database_unavailable` (~31 s, medido en #13), sin cobrar ni registrar. |
 | Falla un proveedor | — | Pasa al siguiente proveedor de la cadena. |
 
 ## Distribución de los datos

@@ -9,12 +9,15 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from app.auth import hash_api_key, require_team
+from app.config import Settings, get_settings
 from app.db import get_pool
 from app.errors import configure_api
 from app.sql import SQL
 
 TEAM_ID = uuid.UUID("11111111-2222-3333-4444-555555555555")
 KEY = "llmgw_clave-secreta-de-prueba"
+# Plazo de reintentos corto: con la base caída, el 503 llega enseguida.
+SETTINGS = Settings(db_password="x", db_retry_deadline=0.3)
 
 
 def make_client(pool: FakePool) -> TestClient:
@@ -27,6 +30,7 @@ def make_client(pool: FakePool) -> TestClient:
         return {"team_id": str(team_id)}
 
     app.dependency_overrides[get_pool] = lambda: pool
+    app.dependency_overrides[get_settings] = lambda: SETTINGS
     return TestClient(app)
 
 

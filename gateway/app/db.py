@@ -19,6 +19,7 @@ def create_pool(settings: Settings) -> AsyncConnectionPool:
         password=settings.db_password,
         connect_timeout=max(1, round(settings.db_connect_timeout)),
         application_name=settings.gateway_instance,
+        options=f"-c statement_timeout={settings.db_statement_timeout_ms}",
     )
     return AsyncConnectionPool(
         conninfo,
