@@ -18,6 +18,10 @@ proyecto, cada vez que una revisión de PR deja una duda.
 - ¿Por qué `request_logs` se fragmenta por `request_id` y no por equipo?
 - ¿Qué gana la fragmentación vertical `request_logs` / `request_payloads`?
 - ¿Qué hace HAProxy que el driver no haga solo?
+- ¿Qué es un commit ambiguo y por qué la reserva deja el log en `reserved` en la misma sentencia?
+- ¿Por qué `budget` vive en `team_usage` y no solo en `teams`?
+- ¿Por qué `request_logs` no tiene clave foránea a `teams`?
+- ¿Por qué el dinero lleva 12 decimales y los precios van por millón de tokens?
 
 ## Registro de ensayos
 

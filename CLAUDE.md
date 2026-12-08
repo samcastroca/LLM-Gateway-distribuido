@@ -27,9 +27,12 @@ corrige, o se cambia el contrato primero en un PR que apruebe el otro integrante
 Son la respuesta a la pregunta problema y lo que se defiende en la sustentación:
 
 - **Reserva atómica**: el saldo se verifica y descuenta en una sola sentencia condicional
-  (`UPDATE ... WHERE spent + :costo <= budget RETURNING`). Cero filas actualizadas → 429.
-- **Cierre en una transacción**: ajuste de la reserva + `request_logs` + `request_payloads` juntos.
-  Si todos los proveedores fallan, la reserva se libera.
+  (`UPDATE ... WHERE spent + :costo <= budget`) que en la misma sentencia deja el log en
+  `reserved` (ADR 0004). Cero filas → 429.
+- **Cierre en una transacción**: log `reserved` → `success` + ajuste de la reserva +
+  `request_payloads` juntos. Si todos los proveedores fallan, la reserva se libera y el log queda
+  `provider_error`. Reintentar cualquier paso es seguro (idempotencia por `request_id`).
+- **Dinero exacto**: `NUMERIC(20,12)` en USD y precios por millón de tokens; nunca `float`.
 - **Gateway sin estado**: presupuestos, consumo y claves viven solo en la base.
 - **Fail closed**: sin quórum o sin poder registrar el gasto, el gateway responde 503.
 - **API keys**: se guarda solo su hash SHA-256.
