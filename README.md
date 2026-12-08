@@ -35,7 +35,7 @@ Detalle en [`docs/arquitectura.md`](docs/arquitectura.md), modelo de datos en
 
 ## Cómo levantarlo
 
-_El gateway (#5) y HAProxy (#4) completan esta sección._
+_HAProxy (#4) completa esta sección._
 
 Requisitos: Docker con Compose (unos 6 GB de memoria para los contenedores),
 [uv](https://docs.astral.sh/uv/), y opcionalmente Ollama.
@@ -46,10 +46,15 @@ docker compose up -d --wait   # espera a que los 3 nodos de YugabyteDB estén he
 docker compose ps
 ```
 
+Para desarrollar el gateway sin el clúster: `DB_HOST=yb-dev` en `.env` y
+`docker compose --profile dev up -d --build --wait yb-dev gateway`
+(detalle en [`gateway/README.md`](gateway/README.md)).
+
 | En el host | Qué es |
 |---|---|
 | <http://localhost:7000> (`:7001`, `:7002`) | UI del master de YugabyteDB en `yb-node-1` (`-2`, `-3`) |
 | `localhost:5434` | YSQL del nodo de desarrollo `yb-dev` (solo con `--profile dev`) |
+| <http://localhost:8080/health> | gateway (`GATEWAY_PORT`); Nginx tomará este puerto en #14 |
 
 Detalle del clúster, comandos de estado y tiempos medidos en
 [`infra/yugabyte/README.md`](infra/yugabyte/README.md).

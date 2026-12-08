@@ -64,6 +64,30 @@ services:
     ports:
       - "127.0.0.1:${YB_DEV_PORT:-5434}:5433" # YSQL
 
+  # --- Gateway (issue #5). DB_HOST: haproxy en el sistema completo, yb-dev en desarrollo ---
+  gateway:
+    build: ./gateway
+    container_name: gateway
+    restart: unless-stopped
+    environment:
+      DB_HOST: ${DB_HOST:-haproxy}
+      DB_PORT: ${DB_PORT:-5433}
+      DB_NAME: ${DB_NAME:-yugabyte}
+      DB_USER: ${DB_USER:-yugabyte}
+      DB_PASSWORD: ${DB_PASSWORD:-yugabyte}
+      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-2}
+      GATEWAY_INSTANCE: gateway-1
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8000"
+    healthcheck:
+      # Sano = /health responde 200 (la instancia y la base están disponibles).
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+      start_interval: 3s
+
 volumes:
   yb-node-1-data:
   yb-node-2-data:
