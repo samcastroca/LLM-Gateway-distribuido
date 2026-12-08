@@ -1,7 +1,7 @@
 # Pruebas de carga y de fallos
 
-> Se llena en la Etapa 5 (issues #18, #19, #20). Los resultados crudos van en `loadtest/results/`
-> y `scripts/results/` (no versionados); aquí va el resumen reproducible.
+> Resultados de la Etapa 5 (#18, #19, #20). Los crudos van en `loadtest/results/` y
+> `scripts/results/` (no versionados); aquí va el resumen reproducible.
 
 ## Escenario (informe §9)
 
@@ -16,11 +16,49 @@
 
 | Criterio | Verificación | Resultado |
 |---|---|---|
-| Disponibilidad | el gateway responde con un nodo apagado | |
-| Sin sobregasto | gasto final ≤ presupuesto | |
-| Sin pérdida de datos | registros = respuestas exitosas | |
-| Recuperación | el nodo vuelve y queda sincronizado | |
-| Métricas | latencia antes/durante/después y tiempo de recuperación | |
+| Disponibilidad | el gateway responde con un nodo apagado | **Cumple.** Carga (#20): 0 fallos en 6284 y 3180 peticiones, 789 y 828 respuestas exitosas con `yb-node-2` apagado |
+| Sin sobregasto | gasto final ≤ presupuesto | **Cumple.** Equipo de US$1: el presupuesto frenó en t=91.7 s (4324 respuestas 429) y el gasto quedó en US$0.995355 |
+| Sin pérdida de datos | registros = respuestas exitosas | **Cumple.** 1960 `success` = 1960 respuestas 200 y 3180 = 3180, sin reservas colgadas (`verificar_integridad.py --respuestas`) |
+| Recuperación | el nodo vuelve y queda sincronizado | **Cumple.** Sano 8–12 s después del `docker start`; sincronizado (sin tablets sub-replicadas) en 5.1–5.9 s (#18) |
+| Métricas | latencia antes/durante/después y tiempo de recuperación | p50 ≈ 230–240 ms antes y después; el tráfico vuelve a la línea base 13.9–17.9 s después del apagado (detalle abajo) |
+
+## Carga con un nodo apagado (#20)
+
+[`loadtest/escenario.py`](../loadtest/README.md) corre el escenario completo en un comando: crea una
+clave del equipo, lanza Locust por Nginx contra el proveedor simulado, apaga `yb-node-2` en t=40 s
+y lo enciende en t=80 s, mide, corre la verificación de integridad con el CSV de respuestas y revoca
+la clave. 8 usuarios concurrentes, 120 s, el 2026-12-08:
+
+| Corrida | Peticiones | Fallos | Por instancia | p50 / p95 antes | p50 / p95 después | Recuperación | Sin respuestas | Nodo sano tras el start | Integridad |
+|---|---|---|---|---|---|---|---|---|---|
+| `herramientas-internas` (US$1) | 6284: 1960 × 200, 4324 × 429 | 0 | 3142 / 3142 | 243 / 586 ms | 230 / 390 ms | 17.9 s | 11.0 s | 12.0 s | TODO OK, 1960 = 1960 |
+| `marketing` (US$20) | 3180 × 200 | 0 | 1590 / 1590 | 233 / 309 ms | 234 / 370 ms | 13.9 s | 14.5 s | 8.2 s | TODO OK, 3180 = 3180 |
+
+- **Recuperación**: desde el `docker stop` hasta el primer segundo a partir del cual hay respuestas
+  exitosas en 5 segundos seguidos con p95 ≤ 1.5 × el p95 base. Coincide con la pausa de las
+  escrituras que midió #18 (15–18 s).
+- Las fases se asignan por el **inicio** de cada petición: las que estaban en vuelo al apagar el
+  nodo cuentan en «antes» (por eso su máximo es de ~15 s) y, como los 8 usuarios esperaban esas,
+  casi ninguna petición empezó durante la pausa.
+- En el equipo de US$1 el presupuesto frenó en t=91.7 s: desde ahí el gateway rechazó con 429 sin
+  llamar al proveedor, y el gasto quedó en US$0.995355 (la siguiente reserva, de US$0.005144, ya no
+  cabía).
+
+### Concurrencia sobre un mismo equipo
+
+Línea base sin fallas (`--sin-fallo`, 20 s), todo el tráfico de **un** equipo:
+
+| Usuarios | Peticiones | Por segundo | p50 | p95 |
+|---|---|---|---|---|
+| 8 | 534 | ~27 | 242 ms | 353 ms |
+| 20 | 117 | ~6 | 1.9 s | 10.1 s |
+| 40 | 166 | ~8 | 5.1 s | 8.6 s |
+
+Toda reserva de un equipo actualiza la misma fila de `team_usage`: es la serialización que impide
+el sobregasto. Con 20 o más peticiones a la vez del mismo equipo, YugabyteDB agota sus reintentos
+internos (`40001`, medido en #11) y el gateway reintenta con espera, así que el rendimiento de ese
+equipo **cae** en lugar de estabilizarse. Siempre sin fallos y sin sobregasto. Por eso el escenario
+usa 8 usuarios. Equipos distintos no compiten entre sí: cada uno tiene su fila.
 
 ## Verificación de integridad (#19)
 
@@ -67,14 +105,26 @@ El clúster volvió a estar sano 30.3 s después del `docker start`.
 
 ## Cómo reproducir
 
-_Comandos exactos al cerrar #18–#20._ Fallos de nodos, con el sistema levantado:
+Carga con un nodo apagado (#20), con el sistema levantado, desde `loadtest/`:
+
+```bash
+uv run escenario.py                          # equipo de US$1, 8 usuarios, 120 s, yb-node-2 de t=40 a t=80
+uv run escenario.py --equipo marketing       # otro equipo
+uv run escenario.py --sin-fallo              # solo la línea base
+```
+
+Resultados en `loadtest/results/<fecha>/` (`resumen.md`, `resumen.json`, `respuestas.csv` y las
+estadísticas de Locust). El equipo de US$1 queda sin saldo tras una corrida; para repetirla desde
+cero, ver `db/README.md` («La demo agota el presupuesto»).
+
+Fallos de nodos, con el sistema levantado:
 
 ```bash
 uv run --directory scripts prueba_fallos.py
 ```
 
-Después de la prueba de carga:
+`escenario.py` ya corre la verificación de integridad al terminar. Para repetirla sobre una corrida:
 
 ```bash
-uv run --directory scripts verificar_integridad.py --respuestas ../loadtest/results/respuestas.csv
+uv run --directory scripts verificar_integridad.py --respuestas ../loadtest/results/<fecha>/respuestas.csv
 ```

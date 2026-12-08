@@ -54,6 +54,22 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest
 
+  loadtest:
+    name: loadtest
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: loadtest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2 # no publica etiqueta flotante v10
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
   compose:
     name: compose
     runs-on: ubuntu-latest
