@@ -1,36 +1,13 @@
-import asyncio
 import time
-from contextlib import asynccontextmanager
 
 import pytest
+from conftest import FakePool
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.config import Settings, get_settings
-from app.main import app, get_pool
-
-
-class FakeConnection:
-    def __init__(self, delay: float, error: Exception | None):
-        self.delay = delay
-        self.error = error
-
-    async def execute(self, query: str) -> None:
-        await asyncio.sleep(self.delay)
-        if self.error:
-            raise self.error
-
-
-class FakePool:
-    """Imita AsyncConnectionPool.connection() sin tocar una base real."""
-
-    def __init__(self, delay: float = 0.0, error: Exception | None = None):
-        self.delay = delay
-        self.error = error
-
-    @asynccontextmanager
-    async def connection(self, timeout: float | None = None):
-        yield FakeConnection(self.delay, self.error)
+from app.db import get_pool
+from app.main import app
 
 
 @pytest.fixture

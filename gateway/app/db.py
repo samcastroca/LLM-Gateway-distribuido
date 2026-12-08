@@ -2,6 +2,7 @@
 
 import asyncio
 
+from fastapi import Request
 from psycopg.conninfo import make_conninfo
 from psycopg_pool import AsyncConnectionPool
 
@@ -24,10 +25,17 @@ def create_pool(settings: Settings) -> AsyncConnectionPool:
         open=False,
         min_size=1,
         max_size=10,
+        # Espera máxima por una conexión libre: con la base caída, fail closed en segundos.
+        timeout=settings.db_connect_timeout,
         # Descarta conexiones rotas (p. ej. a un nodo apagado) antes de entregarlas.
         check=AsyncConnectionPool.check_connection,
         name=settings.gateway_instance,
     )
+
+
+def get_pool(request: Request) -> AsyncConnectionPool:
+    """Dependencia de FastAPI: el pool que abrió el lifespan."""
+    return request.app.state.pool
 
 
 async def database_ok(pool: AsyncConnectionPool, timeout: float) -> bool:

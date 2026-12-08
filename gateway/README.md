@@ -8,7 +8,9 @@ Contrato en [`docs/contrato-api.md`](../docs/contrato-api.md).
 | Archivo | Qué hace |
 |---|---|
 | `app/config.py` | `Settings`: configuración desde variables de entorno (`.env.example`) |
-| `app/db.py` | pool asíncrono de psycopg y `database_ok()` (`SELECT 1` con tiempo máximo) |
+| `app/db.py` | pool asíncrono de psycopg, dependencia `get_pool` y `database_ok()` (`SELECT 1` con tiempo máximo) |
+| `app/errors.py` | `APIError` con el formato de error de OpenAI, `X-Request-Id` / `X-Gateway-Instance` en toda respuesta |
+| `app/auth.py` | dependencia `require_team`: `Authorization: Bearer` → SHA-256 → `api_keys` → `team_id` |
 | `app/main.py` | aplicación FastAPI: lifespan que abre y cierra el pool, `GET /health` |
 | `app/providers/` | interfaz `Provider` y proveedores (por ahora, `MockProvider`) |
 | `tests/` | pytest; no necesitan base de datos (el pool se sustituye por uno falso) |
@@ -45,6 +47,15 @@ Nombrar los servicios levanta solo esos dos, no el clúster de 3 nodos. En el si
 **Windows:** el gateway se ejecuta en Docker. psycopg asíncrono no funciona con el event loop por
 defecto de Windows (Proactor), así que `uvicorn` directo en Windows no puede conectarse a la base;
 los tests no se ven afectados porque no abren conexiones reales.
+
+## Autenticación
+
+Las rutas protegidas declaran `team_id: Annotated[UUID, Depends(require_team)]`. La clave se
+convierte en su SHA-256 y se busca con la consulta del contrato (`docs/modelo-datos.md`): una
+lectura puntual por PK en cada petición, sin caché (gateway sin estado). Falta, no existe o está
+revocada → 401 `invalid_api_key`, mismo mensaje en los tres casos. Base caída → 503
+`database_unavailable` en `DB_CONNECT_TIMEOUT` segundos, que también es la espera máxima del pool
+por una conexión. La clave nunca se registra ni aparece en una respuesta.
 
 ## Proveedores
 

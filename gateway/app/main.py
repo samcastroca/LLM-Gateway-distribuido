@@ -4,12 +4,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 from psycopg_pool import AsyncConnectionPool
 
 from app.config import Settings, get_settings
-from app.db import create_pool, database_ok
+from app.db import create_pool, database_ok, get_pool
+from app.errors import configure_api
 
 
 @asynccontextmanager
@@ -25,10 +26,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="LLM Gateway", lifespan=lifespan)
-
-
-def get_pool(request: Request) -> AsyncConnectionPool:
-    return request.app.state.pool
+configure_api(app)
 
 
 @app.get("/health")
