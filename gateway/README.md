@@ -97,7 +97,7 @@ queda retenida en `reserved`.
 
 Cada paso (autenticación, precio, reserva, cierre, liberación) se reintenta como **unidad
 completa** con una conexión nueva, esperando de 50 ms a 1 s con jitter, hasta `DB_RETRY_DEADLINE`
-segundos (30). Agotado el plazo: 503 `database_unavailable` con `Retry-After: 2`. Cada sentencia
+segundos (60, elegido con la medición de #49 en `docs/pruebas.md`). Agotado el plazo: 503 `database_unavailable` con `Retry-After: 2`. Cada sentencia
 tiene un máximo de `DB_STATEMENT_TIMEOUT_MS` (10 s), que también se reintenta.
 
 Reintentar nunca cobra dos veces (ADR 0004): tras un error ambiguo, la reserva consulta la petición

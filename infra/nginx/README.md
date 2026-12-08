@@ -16,7 +16,7 @@ dos instancias atiendan al mismo equipo a la vez.
 | No puede conectar con una (apagada) | pasa la petición a la otra (`proxy_next_upstream error timeout`) y deja fuera a la caída 5 s (`max_fails=1 fail_timeout=5s`) |
 | La instancia vuelve, quizá con otra IP | `resolve` + `resolver 127.0.0.11` (DNS de Docker) siguen la IP sin reiniciar Nginx |
 | Un POST ya enviado a una instancia falla a medias | **no** se repite en la otra (no se activa `non_idempotent`): repetirlo podría cobrar dos veces. El cliente recibe el error y decide |
-| Petición lenta (reintentos de la base, #13) | espera hasta `proxy_read_timeout 90s` |
+| Petición lenta (reintentos de la base, #13, y cadena de proveedores, #16) | espera hasta `proxy_read_timeout 240s`: el peor caso es reserva (60 s) + Gemini (30 s) + Ollama (60 s) + cierre (60 s) = 210 s |
 
 `/nginx-health` responde 200 solo con Nginx vivo; es el healthcheck de Compose y no depende de la
 base. `/health` en cambio llega a una instancia y dice si ella y la base están bien.
