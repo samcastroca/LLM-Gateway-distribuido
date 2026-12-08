@@ -47,6 +47,8 @@ proyecto, cada vez que una revisión de PR deja una duda.
 - ¿Por qué una prueba de Locust cortada por tiempo deja más `success` en la base que respuestas
   200 en el cliente?
 - ¿Qué es una reserva colgada, por qué no es dinero perdido y qué la evita?
+- ¿Cómo sabe la prueba de fallos que un nodo quedó sincronizado, y no solo encendido?
+- Con dos nodos caídos, ¿por qué `/health` responde 503 en 4 s y una petición tarda 30 s?
 
 ## Registro de ensayos
 

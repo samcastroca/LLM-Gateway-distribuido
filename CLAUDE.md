@@ -71,6 +71,8 @@ Se agregan aquí cuando el issue que los crea se fusiona.
   del sistema.
 - Integridad (#19), después de una prueba: `uv run --directory scripts verificar_integridad.py
   [--respuestas <csv de Locust>]`. Sale con 1 y nombra la verificación que falló.
+- Fallos de nodos (#18), con el sistema levantado: `uv run --directory scripts prueba_fallos.py`
+  (un nodo y dos nodos; apaga contenedores y los deja sanos al terminar, ~3 min).
 - Gateway en desarrollo: con `DB_HOST=yb-dev` en `.env`,
   `docker compose --profile dev up -d --build --wait yb-dev nginx` (levanta también `gateway-1` y
   `gateway-2`) y `curl localhost:8080/health`.
