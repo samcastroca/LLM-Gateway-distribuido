@@ -127,7 +127,7 @@ errores y reglas de costo en [`docs/contrato-api.md`](docs/contrato-api.md).
 | 1 · Base | clúster de 3 nodos + HAProxy; esqueleto del gateway y proveedor mock | completa |
 | 2 · Modelo y gateway básico | esquema y datos de prueba; API keys y endpoint compatible con OpenAI | completa |
 | 3 · Integración | reserva atómica y cierre; reintentos, dos instancias y Nginx | completa |
-| 4 · Funcionalidades | consultas y dashboard; Ollama y Gemini con conmutación | pendiente |
+| 4 · Funcionalidades | consultas y dashboard; Ollama y Gemini con conmutación | completa |
 | 5 · Pruebas | fallos de nodos, integridad, carga con Locust | pendiente |
 | 6 · Cierre | documentación, video y ensayos de sustentación | pendiente |
 
