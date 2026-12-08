@@ -51,6 +51,26 @@ services:
     ports:
       - "127.0.0.1:7002:7000"
 
+  # --- HAProxy: punto único de entrada a YSQL (issue #4) ---
+  haproxy:
+    image: haproxy:3.4.9-alpine
+    container_name: haproxy
+    hostname: haproxy
+    restart: unless-stopped
+    depends_on: [yb-node-1, yb-node-2, yb-node-3]
+    volumes:
+      - ./infra/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "127.0.0.1:${HAPROXY_YSQL_PORT:-15433}:5433" # YSQL balanceado (en el host, 15433: 5432/5433 suelen tenerlos un PostgreSQL local)
+      - "127.0.0.1:${HAPROXY_STATS_PORT:-8404}:8404" # página de estadísticas
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8404/"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+
   # --- Nodo único para desarrollo (ADR 0002): docker compose --profile dev up -d yb-dev ---
   yb-dev:
     <<: *yugabyte
