@@ -1,4 +1,4 @@
-"""EXPLAIN (ANALYZE, DIST) de cada sentencia de db/queries/ (issue #11).
+"""EXPLAIN (ANALYZE, DIST) de cada sentencia de db/queries/ (#11) y del dashboard (#15).
 
 Ejecuta cada sentencia con datos de ejemplo dentro de UNA transacción que al final se deshace
 (ROLLBACK), así no cambia nada. Comprueba que ninguna recorra una tabla completa (Seq Scan) y
@@ -12,6 +12,10 @@ Dos casos:
                                estadísticas, el caso en que el planificador prefiere recorrer la
                                tabla entera. Es el de la demo, con 3 equipos. Sin los hints de
                                pg_hint_plan, aquí aparece el Seq Scan.
+
+Con --dashboard, en lugar de los pasos del flujo, explica las series de tiempo de
+db/queries/dashboard/ (de todos los equipos y de uno) y comprueba que se resuelvan solo con el
+índice request_logs_created_at_idx (Index Only Scan). Son lecturas: no cambian nada.
 """
 
 import argparse
@@ -27,6 +31,9 @@ from psycopg.types.json import Jsonb
 from flujo import SQL, periodo_actual
 
 RAIZ = Path(__file__).resolve().parents[1]
+DASHBOARD = RAIZ / "db" / "queries" / "dashboard"
+SERIES = ("peticiones", "latencia", "errores")
+INDICE = "request_logs_created_at_idx"
 
 
 def explicar(conn, nombre: str, params: dict) -> list[str]:
@@ -36,12 +43,50 @@ def explicar(conn, nombre: str, params: dict) -> list[str]:
     return [f[0] for f in filas]
 
 
+def explicar_dashboard(conn) -> int:
+    """Planes de las series de tiempo del dashboard; 1 si alguna no usa solo el índice."""
+    ultimo = conn.execute(
+        f"/*+ IndexOnlyScan(request_logs {INDICE}) */ "
+        "SELECT team_id FROM request_logs ORDER BY created_at DESC LIMIT 1"
+    ).fetchone()
+    params = {"minutos": 60, "paso_s": 60, "no_cerrada_s": 120}
+    fallas = []
+    for nombre in SERIES:
+        sql = (DASHBOARD / f"{nombre}.sql").read_text(encoding="utf-8")
+        for team_id in (None, ultimo[0] if ultimo else uuid4()):
+            plan = [
+                f[0]
+                for f in conn.execute(
+                    "EXPLAIN (ANALYZE, DIST, COSTS OFF, TIMING OFF) " + sql,
+                    {**params, "team_id": team_id},
+                ).fetchall()
+            ]
+            alcance = "un equipo" if team_id else "todos los equipos"
+            print(f"\n===== dashboard/{nombre}.sql ({alcance})")
+            for linea in plan:
+                print(f"  {linea}")
+            solo_indice = any(f"Index Only Scan using {INDICE}" in linea for linea in plan)
+            if not solo_indice or any("Seq Scan" in linea for linea in plan):
+                fallas.append(f"{nombre} ({alcance})")
+    conn.rollback()
+    conn.close()
+
+    print()
+    if fallas:
+        print(f"[FALLA] no se resuelven solo con {INDICE}: {', '.join(fallas)}")
+        return 1
+    print(f"[OK ] las {len(SERIES)} series, de todos los equipos y de uno, leen solo {INDICE}")
+    print("       (Index Only Scan: ni la tabla request_logs ni request_payloads)")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="explicar_sentencias.py", description=__doc__.split("\n")[0])
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=int(os.environ.get("HAPROXY_YSQL_PORT", "15433")))
     p.add_argument("--base", default="prueba_concurrencia")
     p.add_argument("--nueva", action="store_true", help="base prueba_explain: esquema+seed+ANALYZE")
+    p.add_argument("--dashboard", action="store_true", help="series de tiempo del dashboard (#15)")
     args = p.parse_args(argv)
 
     def conectar(dbname, autocommit=False):
@@ -66,6 +111,8 @@ def main(argv=None) -> int:
         for t in ("teams", "team_usage", "request_logs", "request_payloads", "api_keys")
     }
     print("filas en la base:", ", ".join(f"{t} {n}" for t, n in filas.items()))
+    if args.dashboard:
+        return explicar_dashboard(conn)
 
     team_id = conn.execute(
         "INSERT INTO teams (name, monthly_budget) VALUES (%s, 10) RETURNING team_id",
