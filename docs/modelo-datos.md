@@ -567,6 +567,18 @@ existe request_payloads  ⇔  status = 'success'
 Al final de una prueba sin reservas abiertas, la primera igualdad se reduce a la del informe:
 `spent` = suma de los costos registrados.
 
+[`scripts/verificar_integridad.py`](../scripts/verificar_integridad.py) lo comprueba sobre una sola
+foto de la base (`REPEATABLE READ`, solo lectura), así que sirve también con tráfico en curso.
+Además comprueba:
+
+- **sin reservas colgadas**: ninguna `reserved` de más de 120 s. Es una petición que el gateway no
+  cerró, y su estimación queda retenida;
+- **sin `request_id` duplicados**;
+- **con el CSV de la prueba de carga** (una fila por respuesta, con `request_id` y `status`):
+  - cada 200 es `success`, cada 429 `rejected_budget` y cada 502 `provider_error`;
+  - ningún 503 es `success`;
+  - los `success` de la ventana de la prueba son tantos como los 200.
+
 ## Decisiones
 
 | Decisión | Por qué |

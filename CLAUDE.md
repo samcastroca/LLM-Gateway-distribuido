@@ -69,6 +69,8 @@ Se agregan aquí cuando el issue que los crea se fusiona.
   (flujo completo con un nodo caído). Planes: `uv run --directory scripts explicar_sentencias.py
   --nueva` (las series del dashboard, #15: `--dashboard`). Ambos usan bases propias, nunca la
   del sistema.
+- Integridad (#19), después de una prueba: `uv run --directory scripts verificar_integridad.py
+  [--respuestas <csv de Locust>]`. Sale con 1 y nombra la verificación que falló.
 - Gateway en desarrollo: con `DB_HOST=yb-dev` en `.env`,
   `docker compose --profile dev up -d --build --wait yb-dev gateway` y `curl localhost:8080/health`.
   Se ejecuta en Docker, no con `uvicorn` en Windows (psycopg asíncrono no soporta su event loop).
