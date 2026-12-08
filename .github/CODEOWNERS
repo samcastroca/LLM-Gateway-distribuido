@@ -1,5 +1,5 @@
 # El responsable de cada carpeta recibe la solicitud de revisión automáticamente.
-# Igual se requiere la aprobación del otro integrante para fusionar.
+# La revisión cruzada la hace siempre el otro integrante (ver CONTRIBUTING.md).
 
 /infra/yugabyte/  @LuisCastillo04
 /infra/haproxy/   @LuisCastillo04
