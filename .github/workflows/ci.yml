@@ -22,6 +22,22 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest
 
+  scripts:
+    name: scripts
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: scripts
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2 # no publica etiqueta flotante v10
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest # sin YSQL_PRUEBAS_PORT: solo los unitarios
+
   compose:
     name: compose
     runs-on: ubuntu-latest

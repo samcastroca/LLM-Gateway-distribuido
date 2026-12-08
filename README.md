@@ -42,6 +42,8 @@ Requisitos: Docker con Compose (unos 6 GB de memoria para los contenedores),
 cp .env.example .env       # completar GEMINI_API_KEY si se usa Gemini
 docker compose up -d --build --wait   # 3 nodos de YugabyteDB, HAProxy y el gateway healthy
 docker compose ps
+docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f db/schema.sql   # tablas
+docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f db/seed.sql     # equipos y precios
 ```
 
 Para desarrollar el gateway sin el clúster: `DB_HOST=yb-dev` en `.env` y
@@ -59,6 +61,20 @@ Para desarrollar el gateway sin el clúster: `DB_HOST=yb-dev` en `.env` y
 Detalle del clúster, comandos de estado y tiempos medidos en
 [`infra/yugabyte/README.md`](infra/yugabyte/README.md); el balanceo de la base, en
 [`infra/haproxy/README.md`](infra/haproxy/README.md).
+
+### Obtener una API key
+
+Cada equipo usa su propia clave. Se crea con el script de [`scripts/`](scripts/README.md), que la
+imprime **una sola vez**; la base guarda solo su hash:
+
+```bash
+uv run --directory scripts generar_api_key.py crear soporte          # imprime sk-gw-...
+uv run --directory scripts generar_api_key.py listar                 # prefijos y estado
+uv run --directory scripts generar_api_key.py revocar sk-gw-AbCdEfGh # por su prefijo
+```
+
+Equipos del seed: `soporte` (US$50), `marketing` (US$20) y `herramientas-internas` (US$1, el de
+la demo). Modelos y precios en [`db/README.md`](db/README.md#cargar-los-datos-de-prueba).
 
 ## Estado por etapa
 

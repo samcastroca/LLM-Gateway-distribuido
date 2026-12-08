@@ -32,6 +32,35 @@ segunda vez solo avisa que cada tabla ya existe. No modifica tablas existentes: 
 de forma, hay que recrearla, porque `CREATE TABLE IF NOT EXISTS` no la altera. Para empezar de
 cero, borrar los datos con `docker compose down -v`.
 
+## Cargar los datos de prueba
+
+Después del esquema, en el mismo nodo:
+
+```bash
+docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f db/seed.sql
+```
+
+También es idempotente, y se aplica en una sola transacción. Qué deja:
+
+| Tabla | Filas | Si ya existen |
+|---|---|---|
+| `teams` | `soporte` (US$50), `marketing` (US$20), `herramientas-internas` (US$1, el de la demo) | no se tocan: se conserva un presupuesto ajustado a mano |
+| `team_usage` | el mes actual (UTC) de cada equipo, con `spent = 0` | se conservan, con su gasto |
+| `model_prices` | `mock / mock-1`, `ollama / llama3.2:1b`, `gemini / gemini-3.5-flash-lite` | se actualizan: el seed es la fuente de los precios |
+
+| Modelo | Entrada (USD por millón) | Salida (USD por millón) | Por qué |
+|---|---|---|---|
+| `mock-1` | 1 | 10 | Ficticio, en números redondos para calcular a mano. Con el límite de salida por defecto (512 tokens), cada reserva retiene unos US$0.005, así que US$1 se agota con cientos de peticiones. |
+| `llama3.2:1b` | 0 | 0 | Corre en local, sin costo. Es chico (1.3 GB) para convivir con el clúster en un equipo. |
+| `gemini-3.5-flash-lite` | 0.30 | 2.50 | Precio estándar publicado (diciembre de 2026), con los tokens de razonamiento incluidos en la salida. Es estable, tiene nivel gratuito y no tiene fecha de retiro. |
+
+Para agregar un modelo o cambiar un precio, editar `seed.sql` y volver a aplicarlo, **sin tráfico**
+([por qué](../docs/modelo-datos.md#model_prices)). Las API keys no están en el seed: se crean con
+[`scripts/generar_api_key.py`](../scripts/README.md).
+
+La demo agota el presupuesto de `herramientas-internas`. Para repetirla desde cero:
+`docker compose down -v`, `docker compose up -d --wait`, el esquema, el seed y claves nuevas.
+
 ## Qué crea
 
 | Tabla | PK | Tablets | Contenido |
