@@ -11,7 +11,10 @@ Contrato en [`docs/contrato-api.md`](../docs/contrato-api.md).
 | `app/db.py` | pool asíncrono de psycopg, dependencia `get_pool` y `database_ok()` (`SELECT 1` con tiempo máximo) |
 | `app/errors.py` | `APIError` con el formato de error de OpenAI, `X-Request-Id` / `X-Gateway-Instance` en toda respuesta |
 | `app/auth.py` | dependencia `require_team`: `Authorization: Bearer` → SHA-256 → `api_keys` → `team_id` |
-| `app/main.py` | aplicación FastAPI: lifespan que abre y cierra el pool, `GET /health` |
+| `app/main.py` | aplicación FastAPI: lifespan que abre el pool y crea los proveedores, `GET /health` |
+| `app/v1.py` | `POST /v1/chat/completions` y `GET /v1/models` (validación del contrato, límite de salida) |
+| `app/schemas.py` | cuerpo aceptado de `/v1/chat/completions` (campos desconocidos se ignoran) |
+| `app/aliases.py` | alias lógicos → (proveedor, modelo real); por ahora solo `mock` → `mock-1` |
 | `app/providers/` | interfaz `Provider` y proveedores (por ahora, `MockProvider`) |
 | `tests/` | pytest; no necesitan base de datos (el pool se sustituye por uno falso) |
 
@@ -47,6 +50,18 @@ Nombrar los servicios levanta solo esos dos, no el clúster de 3 nodos. En el si
 **Windows:** el gateway se ejecuta en Docker. psycopg asíncrono no funciona con el event loop por
 defecto de Windows (Proactor), así que `uvicorn` directo en Windows no puede conectarse a la base;
 los tests no se ven afectados porque no abren conexiones reales.
+
+## Endpoints `/v1`
+
+Siguen [`docs/contrato-api.md`](../docs/contrato-api.md). Orden de validación de
+`/v1/chat/completions`: autenticación (401) → esquema del cuerpo (400 `invalid_request`, nunca el 422
+de FastAPI) → `stream`, `n` y `tools` (400) → límite de salida (400 `max_tokens_too_large`) → alias
+(404). El límite efectivo (`max_completion_tokens` → `max_tokens` → `DEFAULT_MAX_TOKENS`) se envía
+siempre al proveedor. Si el proveedor falla → 502 `all_providers_failed`. La reserva de presupuesto y
+el registro llegan en #12.
+
+`tests/test_v1.py` incluye una prueba con el **SDK real de OpenAI** sobre el `TestClient` (ambos usan
+`httpx2`), así la compatibilidad se comprueba en cada PR sin red.
 
 ## Autenticación
 

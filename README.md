@@ -56,7 +56,7 @@ Para desarrollar el gateway sin el clúster: `DB_HOST=yb-dev` en `.env` y
 | <http://localhost:8404> | estadísticas de HAProxy: estado UP/DOWN de cada nodo |
 | <http://localhost:7000> (`:7001`, `:7002`) | UI del master de YugabyteDB en `yb-node-1` (`-2`, `-3`) |
 | `localhost:5434` | YSQL del nodo de desarrollo `yb-dev` (solo con `--profile dev`) |
-| <http://localhost:8080/health> | gateway (`GATEWAY_PORT`); Nginx tomará este puerto en #14 |
+| <http://localhost:8080/v1> | gateway compatible con OpenAI (`GATEWAY_PORT`); `/health` sin autenticación. Nginx tomará este puerto en #14 |
 
 Detalle del clúster, comandos de estado y tiempos medidos en
 [`infra/yugabyte/README.md`](infra/yugabyte/README.md); el balanceo de la base, en
@@ -75,6 +75,25 @@ uv run --directory scripts generar_api_key.py revocar sk-gw-AbCdEfGh # por su pr
 
 Equipos del seed: `soporte` (US$50), `marketing` (US$20) y `herramientas-internas` (US$1, el de
 la demo). Modelos y precios en [`db/README.md`](db/README.md#cargar-los-datos-de-prueba).
+
+### Usarlo desde una aplicación
+
+Cualquier cliente de OpenAI funciona cambiando solo `base_url` y `api_key`:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8080/v1", api_key="sk-gw-...")  # clave del equipo
+respuesta = client.chat.completions.create(
+    model="mock",  # alias del gateway; GET /v1/models los lista
+    messages=[{"role": "user", "content": "¿Qué es Raft?"}],
+    max_completion_tokens=200,
+)
+print(respuesta.choices[0].message.content, respuesta.usage)
+```
+
+Para probarlo sin instalar nada: `uv run --no-project --with openai python ejemplo.py`. Endpoints,
+errores y reglas de costo en [`docs/contrato-api.md`](docs/contrato-api.md).
 
 ## Estado por etapa
 
