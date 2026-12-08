@@ -23,6 +23,7 @@ services:
     command: ["bash", "/opt/llm-gateway/start-node.sh", "zone1"]
     volumes:
       - yb-node-1-data:/home/yugabyte/yb_data
+      - ./db:/home/yugabyte/db:ro # esquema y consultas: ysqlsh -f db/<archivo>.sql
       - ./infra/yugabyte/start-node.sh:/opt/llm-gateway/start-node.sh:ro
     ports:
       - "127.0.0.1:7000:7000" # UI del master
@@ -35,6 +36,7 @@ services:
     depends_on: [yb-node-1]
     volumes:
       - yb-node-2-data:/home/yugabyte/yb_data
+      - ./db:/home/yugabyte/db:ro # esquema y consultas: ysqlsh -f db/<archivo>.sql
       - ./infra/yugabyte/start-node.sh:/opt/llm-gateway/start-node.sh:ro
     ports:
       - "127.0.0.1:7001:7000"
@@ -47,6 +49,7 @@ services:
     depends_on: [yb-node-2]
     volumes:
       - yb-node-3-data:/home/yugabyte/yb_data
+      - ./db:/home/yugabyte/db:ro # esquema y consultas: ysqlsh -f db/<archivo>.sql
       - ./infra/yugabyte/start-node.sh:/opt/llm-gateway/start-node.sh:ro
     ports:
       - "127.0.0.1:7002:7000"
@@ -80,6 +83,7 @@ services:
     command: ["bash", "/opt/llm-gateway/start-node.sh", "dev"]
     volumes:
       - yb-dev-data:/home/yugabyte/yb_data
+      - ./db:/home/yugabyte/db:ro # esquema y consultas: ysqlsh -f db/<archivo>.sql
       - ./infra/yugabyte/start-node.sh:/opt/llm-gateway/start-node.sh:ro
     ports:
       - "127.0.0.1:${YB_DEV_PORT:-5434}:5433" # YSQL
