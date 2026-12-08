@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Request
 
 from app.aliases import ALIASES
 from app.auth import require_team
-from app.billing import actual_cost, estimate_cost
+from app.billing import actual_cost, estimate_cost, max_price
 from app.config import Settings, get_settings
 from app.errors import all_providers_failed, budget_exceeded, invalid_request, model_not_found
 from app.ledger import Ledger, Reservation, get_ledger
@@ -75,39 +75,49 @@ async def chat_completions(
     max_tokens = output_limit(body, settings)
     if body.model not in ALIASES:
         raise model_not_found(body.model)
-    provider_name, model = ALIASES[body.model]
-
+    chain = ALIASES[body.model]
     messages = [{"role": m.role, "content": m.content} for m in body.messages]
 
-    # Paso 2: reserva atómica. El precio se lee una vez y sirve para estimar y para cobrar.
-    price = await ledger.price(provider_name, model)
+    # Paso 2: reserva atómica. Los precios de la cadena se leen una vez: la estimación usa el
+    # máximo (no se sabe qué eslabón responderá) y el cobro, el de quien respondió.
+    prices = [await ledger.price(provider, model) for provider, model in chain]
     reservation = Reservation(
         request_id=uuid.UUID(request.state.request_id),
         team_id=team_id,
         period=datetime.now(UTC).date().replace(day=1),  # una vez por petición (contrato)
         model_alias=body.model,
-        estimated_cost=estimate_cost(messages, max_tokens, price, settings.message_overhead_tokens),
+        estimated_cost=estimate_cost(
+            messages, max_tokens, max_price(prices), settings.message_overhead_tokens
+        ),
     )
     if not await ledger.reserve(reservation, latency_ms=elapsed_ms(started)):
         raise budget_exceeded()
 
-    # Paso 3: proveedor (sin base de datos).
-    chat_request = ChatRequest(
-        model=model,
-        messages=messages,
-        max_tokens=max_tokens,  # siempre se envía: el costo real nunca supera lo reservado
-        temperature=body.temperature,
-        top_p=body.top_p,
-        stop=body.stop,
-    )
-    try:
-        result = await providers[provider_name].complete(chat_request)
-    except ProviderError as exc:
-        # Paso 4b: liberación.
-        await ledger.release(
-            reservation, attempts=1, latency_ms=elapsed_ms(started), error=str(exc)
+    # Paso 3: la cadena de proveedores (sin base de datos). Un fallo pasa al siguiente eslabón.
+    failures: list[str] = []
+    for provider_name, model in chain:
+        chat_request = ChatRequest(
+            model=model,
+            messages=messages,
+            max_tokens=max_tokens,  # siempre se envía: el costo real nunca supera lo reservado
+            temperature=body.temperature,
+            top_p=body.top_p,
+            stop=body.stop,
         )
-        raise all_providers_failed() from exc
+        try:
+            result = await providers[provider_name].complete(chat_request)
+            break
+        except ProviderError as exc:
+            failures.append(str(exc))
+    else:
+        # Paso 4b: liberación, con el resumen de cada fallo.
+        await ledger.release(
+            reservation,
+            attempts=len(failures),
+            latency_ms=elapsed_ms(started),
+            error="; ".join(failures),
+        )
+        raise all_providers_failed()
 
     # Paso 4a: cierre en una transacción. Si la base falla aquí: 503 y la reserva queda retenida.
     await ledger.settle(
@@ -116,8 +126,9 @@ async def chat_completions(
         model=result.model,
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,
-        cost=actual_cost(result.prompt_tokens, result.completion_tokens, price),
-        attempts=1,
+        # El eslabón que respondió es el siguiente a los que fallaron: se cobra con su precio.
+        cost=actual_cost(result.prompt_tokens, result.completion_tokens, prices[len(failures)]),
+        attempts=len(failures) + 1,
         latency_ms=elapsed_ms(started),
         messages=messages,
         response=result.content,

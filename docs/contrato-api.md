@@ -34,7 +34,16 @@ pasa al siguiente de la cadena (#16).
 - Los precios son por **modelo real** y viven en `model_prices`.
 - La respuesta devuelve en `model` el modelo real que respondió; `request_logs` guarda el alias y
   el modelo real.
-- Para las pruebas de carga existe un alias cuya cadena es solo el mock (p. ej. `mock`).
+- Un eslabón falla si el proveedor da error de red, timeout, HTTP distinto de 200, una respuesta
+  sin texto o no tiene clave configurada. El log guarda en `attempts` cuántos eslabones se probaron
+  y, si todos fallan, en `error` un resumen de cada fallo (nunca la clave).
+
+| Alias | Cadena (proveedor / modelo de `model_prices`) | Uso |
+|---|---|---|
+| `chat-default` | `gemini/gemini-3.5-flash-lite` → `ollama/llama3.2:1b` → `mock/mock-1` | general: nube, local y simulado |
+| `gemini` | `gemini/gemini-3.5-flash-lite` | solo la nube |
+| `ollama` | `ollama/llama3.2:1b` | solo el modelo local, sin costo |
+| `mock` | `mock/mock-1` | pruebas de carga |
 
 ## `POST /v1/chat/completions`
 
@@ -125,6 +134,15 @@ costo_real = ( usage.prompt_tokens     × input_usd_per_mtok
 ```
 
 con los precios del modelo que respondió; se ajusta `spent` con `costo_real − costo_estimado`.
+
+Qué tokens se cobran:
+
+- **Salida**: `max(usage.completion_tokens, usage.total_tokens − usage.prompt_tokens)`. Algunos
+  proveedores no cuentan el razonamiento en `completion_tokens` pero sí en `total_tokens`; se
+  cobra lo que facturan. La respuesta al cliente informa esos mismos tokens en `usage`.
+- **Sin `usage`** en la respuesta del proveedor: se cobra la cota superior (entrada por bytes y
+  salida igual al límite) con el precio de ese modelo. Nunca supera lo reservado, y nunca se cobra
+  de menos.
 
 ## `GET /v1/models`
 

@@ -48,7 +48,7 @@ class FakeLedger:
 
     Un solo equipo con `budget`; las reservas abiertas suman a `spent` como en la base."""
 
-    def __init__(self, budget: str = "1", price=None):
+    def __init__(self, budget: str = "1", price=None, prices: dict | None = None):
         from decimal import Decimal
 
         from app.billing import Price
@@ -56,10 +56,12 @@ class FakeLedger:
         self.budget = Decimal(budget)
         self.spent = Decimal(0)
         self.price_value = price or Price(Decimal("1"), Decimal("10"))  # mock-1 del seed
+        self.prices = prices or {}  # (proveedor, modelo) -> Price; si falta, price_value
         self.logs: dict = {}  # request_id -> estado
+        self.closed: dict = {}  # request_id -> argumentos del cierre o de la liberación
 
     async def price(self, provider, model):
-        return self.price_value
+        return self.prices.get((provider, model), self.price_value)
 
     async def reserve(self, r, latency_ms):
         if self.spent + r.estimated_cost > self.budget:
@@ -69,10 +71,12 @@ class FakeLedger:
         self.logs[r.request_id] = "reserved"
         return True
 
-    async def settle(self, r, *, cost, **_):
+    async def settle(self, r, *, cost, **kwargs):
         self.spent += cost - r.estimated_cost
         self.logs[r.request_id] = "success"
+        self.closed[r.request_id] = {"cost": cost, **kwargs}
 
-    async def release(self, r, **_):
+    async def release(self, r, **kwargs):
         self.spent -= r.estimated_cost
         self.logs[r.request_id] = "provider_error"
+        self.closed[r.request_id] = kwargs

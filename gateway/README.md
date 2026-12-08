@@ -130,6 +130,18 @@ señala con `ProviderError`, que la cadena de conmutación (#16) captura para pa
   estimación del contrato); salida = 50 tokens o el límite si es menor (`finish_reason=length`).
   La misma petición cuesta siempre lo mismo, así #19 puede cuadrar costos exactos.
 
+`OpenAICompatibleProvider` (`app/providers/openai_compat.py`) cubre **Ollama** y **Gemini**: los dos
+hablan el protocolo de OpenAI, así que solo cambian la URL, la clave y el tiempo máximo. Comparten
+un `httpx2.AsyncClient` que abre y cierra el lifespan. Envía siempre `max_tokens`; un error de red,
+timeout, HTTP distinto de 200 o una respuesta sin texto → `ProviderError` con un resumen corto (el
+código HTTP y el código de error del proveedor), nunca la clave ni el cuerpo completo. Gemini sin
+clave falla sin llamar a la red.
+
+**Cadena de conmutación** (`app/aliases.py`, `app/v1.py`): el endpoint lee el precio de cada
+eslabón, reserva con el máximo, prueba los eslabones en orden y cierra con el precio de quien
+respondió (`attempts` = eslabones probados). Si todos fallan, libera la reserva con el resumen de
+cada fallo y responde 502. Los alias y sus cadenas están en `docs/contrato-api.md`.
+
 ## Dependencias
 
 `fastapi`, `uvicorn`, `pydantic-settings`, `psycopg[binary,pool]` y `httpx2`. `httpx2` es el

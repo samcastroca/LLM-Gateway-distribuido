@@ -16,18 +16,30 @@ class Price:
     output_usd_per_mtok: Decimal
 
 
-def estimate_cost(
-    messages: list[dict[str, str]], max_tokens: int, price: Price, overhead: int
-) -> Decimal:
-    """Cota superior: cada token cubre al menos un byte, y la salida nunca pasa de max_tokens
-    porque el gateway siempre envía ese límite al proveedor."""
-    input_tokens = sum(
+def input_token_bound(messages: list[dict[str, str]], overhead: int) -> int:
+    """Cota superior de los tokens de entrada: cada token cubre al menos un byte."""
+    return sum(
         len(m["role"].encode("utf-8")) + len(m["content"].encode("utf-8")) + overhead
         for m in messages
     )
+
+
+def estimate_cost(
+    messages: list[dict[str, str]], max_tokens: int, price: Price, overhead: int
+) -> Decimal:
+    """Cota superior: la entrada por bytes, y la salida nunca pasa de max_tokens porque el
+    gateway siempre envía ese límite al proveedor."""
     return (
-        input_tokens * price.input_usd_per_mtok + max_tokens * price.output_usd_per_mtok
+        input_token_bound(messages, overhead) * price.input_usd_per_mtok
+        + max_tokens * price.output_usd_per_mtok
     ) / MILLION
+
+
+def max_price(prices: list[Price]) -> Price:
+    """Precio para estimar una cadena: no se sabe de antemano qué eslabón responderá."""
+    return Price(
+        max(p.input_usd_per_mtok for p in prices), max(p.output_usd_per_mtok for p in prices)
+    )
 
 
 def actual_cost(prompt_tokens: int, completion_tokens: int, price: Price) -> Decimal:

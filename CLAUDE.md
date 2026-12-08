@@ -79,8 +79,9 @@ Se agregan aquí cuando el issue que los crea se fusiona.
   Se ejecuta en Docker, no con `uvicorn` en Windows (psycopg asíncrono no soporta su event loop).
   Detalle en `gateway/README.md`. Tests de integración del gateway contra `yb-dev`:
   `GATEWAY_TEST_DB_PORT=5434 uv run pytest` dentro de `gateway/`.
-- Gateway: API compatible con OpenAI en `http://localhost:8080/v1` vía Nginx (alias `mock` por ahora);
-  ejemplo con el SDK `openai` en `README.md`.
+- Gateway: API compatible con OpenAI en `http://localhost:8080/v1` vía Nginx. Alias `chat-default`
+  (Gemini → Ollama → mock), `gemini`, `ollama` y `mock`; ejemplo con el SDK `openai` en `README.md`.
+  Ollama corre en el host: `ollama serve` y `ollama pull llama3.2:1b`. Gemini: `GEMINI_API_KEY` en `.env`.
 
 ## Cómo se trabaja
 
