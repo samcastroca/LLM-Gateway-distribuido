@@ -464,11 +464,11 @@ sin cobrar dos veces:
 ### Errores que el gateway reintenta (#13)
 
 Medidos con `scripts/prueba_concurrencia.py`: con contención sobre un equipo y apagando
-`yb-node-2` en medio del flujo completo (dos corridas de 45–60 s).
+`yb-node-2` en medio del flujo completo (cinco corridas de 45–60 s).
 
 | Error | Cuándo apareció | ¿Se aplicó la sentencia? | Qué hacer |
 |---|---|---|---|
-| `40001` *could not serialize access due to concurrent update* o *Restart read required*, ambos con *(yb_max_query_layer_retries set to 60 are exhausted)* | 20 o más conexiones sobre la fila de un mismo equipo | no | repetir la sentencia |
+| `40001` *could not serialize access due to concurrent update* o *Restart read required*, ambos con *(yb_max_query_layer_retries set to 60 are exhausted)* | 20 o más conexiones sobre la fila de un mismo equipo; también al apagar un nodo, con solo 4 | no | repetir la sentencia |
 | `40P01` *deadlock detected* | no apareció; YugabyteDB lo documenta junto con `40001` | no | repetir |
 | `57014` *canceling statement due to statement timeout* | solo si la conexión fija `statement_timeout` (la prueba usa 10 s): contención o nodo caído | no | repetir |
 | `XX000` *GetTransactionStatus RPC (...) to `<ip>`:9100 timed out after 5.000s* | al apagar un nodo | incierto | repetir con la regla del error ambiguo |
@@ -483,13 +483,13 @@ Medidos con `scripts/prueba_concurrencia.py`: con contención sobre un equipo y 
   del error ambiguo nunca cobra dos veces. En una de las corridas, un `XX000` sin reintentar dejó
   la petición en `reserved`, y su estimación quedó retenida en `spent` (fail closed).
 - **Plazo de los reintentos.** Al apagar un nodo, las escrituras se detuvieron unos **15 s** en
-  las dos corridas (de t=15 a 30 s y de t=8 a 23 s), mientras se movían los líderes de los tablets
+  todas las corridas (por ejemplo, de t=15 a 30 s y de t=8 a 23 s), mientras se movían los líderes de los tablets
   de transacciones que estaban en ese nodo. Al volver el nodo hubo otros ~10 s con menos
   peticiones por segundo, mientras los líderes regresan. Con un plazo de reintento menor, el
   gateway responde 503 durante la conmutación: es *fail closed*, correcto, pero visible en la demo.
   `flujo.py` reintenta hasta 30 s, con espera exponencial de 50 ms a 1 s. La medición formal con
   carga es la de #18.
-- En las tres corridas con un nodo apagado, todo resultado confirmado al cliente quedó en la base
+- En las cinco corridas con un nodo apagado, todo resultado confirmado al cliente quedó en la base
   con su estado, `spent` cuadró exactamente con la suma de los costos y las reservas abiertas, y
   nunca superó el presupuesto, ni siquiera con el presupuesto agotándose durante la falla.
 
