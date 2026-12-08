@@ -216,7 +216,7 @@ def _colgada(c, p, rid):
 
 
 CASOS = {
-    "spent alterado en un centavo de billonésima": (
+    "spent alterado en una billonésima de dólar": (
         lambda c, p: _spent_de_mas(c, p, "+"),
         lambda c, p, _: _spent_de_mas(c, p, "-"),
         "spent = Σ cost (success) + Σ estimated_cost (reserved)",
