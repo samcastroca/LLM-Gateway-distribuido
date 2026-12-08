@@ -46,7 +46,7 @@ Requisitos: Docker con Compose (unos 6 GB de memoria para los contenedores),
 
 ```bash
 cp .env.example .env       # completar GEMINI_API_KEY si se usa Gemini
-docker compose up -d --build --wait   # 3 nodos de YugabyteDB, HAProxy, dos gateways y Nginx
+docker compose up -d --build --wait   # 3 nodos de YugabyteDB, HAProxy, dos gateways, Nginx y dashboard
 docker compose ps
 docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f db/schema.sql   # tablas
 docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f db/seed.sql     # equipos y precios
@@ -63,6 +63,7 @@ Para desarrollar el gateway sin el clúster: `DB_HOST=yb-dev` en `.env` y
 | <http://localhost:7000> (`:7001`, `:7002`) | UI del master de YugabyteDB en `yb-node-1` (`-2`, `-3`) |
 | `localhost:5434` | YSQL del nodo de desarrollo `yb-dev` (solo con `--profile dev`) |
 | <http://localhost:8080/v1> | Nginx (`GATEWAY_PORT`): API compatible con OpenAI, repartida entre `gateway-1` y `gateway-2`; `/health` sin autenticación |
+| <http://localhost:8501> | dashboard (`DASHBOARD_PORT`): estado de los nodos, tráfico, latencia y gasto por equipo ([detalle](dashboard/README.md)) |
 
 Detalle del clúster, comandos de estado y tiempos medidos en
 [`infra/yugabyte/README.md`](infra/yugabyte/README.md); el balanceo de la base, en
