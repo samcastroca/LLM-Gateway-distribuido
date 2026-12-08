@@ -47,6 +47,12 @@ Se agregan aquí cuando el issue que los crea se fusiona.
 - Python: `uv` con un `pyproject.toml` por servicio; dentro del servicio, `uv run pytest` y
   `uv run ruff check . && uv run ruff format --check .`.
 - En Windows: `PYTHONUTF8=1 python ...` (con `python`, no `python3`).
+- Clúster: `docker compose up -d --wait` (3 nodos healthy); `docker compose down -v` borra los
+  datos. Estado: `docker exec yb-node-1 bin/yb-admin -master_addresses
+  yb-node-1:7100,yb-node-2:7100,yb-node-3:7100 list_all_tablet_servers`. SQL en un nodo:
+  `docker exec -it yb-node-1 bin/ysqlsh -h yb-node-1`. Más en `infra/yugabyte/README.md`.
+- Nodo de desarrollo: `docker compose --profile dev up -d --wait yb-dev` (YSQL en
+  `localhost:5434`).
 
 ## Cómo se trabaja
 
