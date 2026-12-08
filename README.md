@@ -128,6 +128,9 @@ api_key="sk-gw-...")`. Funcionan `invoke`, `batch`, las cadenas con prompts, la 
 `chat-default` y el mock. `llama3.2:1b` es demasiado pequeño para llamar herramientas bien: devuelve
 argumentos mal formados, también sin el gateway. `stream()` no funciona: el gateway responde 400.
 
+Para probarlo a mano, [`ejemplos/`](ejemplos/README.md) tiene un script con LangChain que muestra en
+vivo cómo frena el presupuesto (429) y qué pasa al apagar nodos: `uv run ejemplos/prueba_langchain.py`.
+
 ### Modelos reales: Ollama y Gemini
 
 | Alias | Responde |
@@ -187,6 +190,7 @@ Detalle, mediciones y cómo reproducirlas: [`docs/pruebas.md`](docs/pruebas.md).
 | [`docs/pruebas.md`](docs/pruebas.md) | pruebas de carga, fallos e integridad, con resultados |
 | [`docs/sustentacion.md`](docs/sustentacion.md) | guion de la demo en vivo, plan B y preguntas de ensayo |
 | [`docs/adr/`](docs/adr/README.md) | decisiones de diseño y desvíos del informe |
+| [`ejemplos/`](ejemplos/README.md) | prueba a mano con LangChain: presupuesto y nodos apagados |
 | `gateway/`, `dashboard/`, `loadtest/`, `scripts/`, `db/`, `infra/*` | un `README.md` por componente |
 
 ## Estado por etapa
