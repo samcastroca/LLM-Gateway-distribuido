@@ -59,6 +59,7 @@ class FakeLedger:
         self.prices = prices or {}  # (proveedor, modelo) -> Price; si falta, price_value
         self.logs: dict = {}  # request_id -> estado
         self.closed: dict = {}  # request_id -> argumentos del cierre o de la liberación
+        self.cache: dict = {}  # cache_key -> CachedResponse
 
     async def price(self, provider, model):
         return self.prices.get((provider, model), self.price_value)
@@ -80,3 +81,9 @@ class FakeLedger:
         self.spent -= r.estimated_cost
         self.logs[r.request_id] = "provider_error"
         self.closed[r.request_id] = kwargs
+
+    async def cache_lookup(self, cache_key):
+        return self.cache.get(cache_key)
+
+    async def cache_store(self, cache_key, model_alias, cached, ttl_s):
+        self.cache[cache_key] = cached

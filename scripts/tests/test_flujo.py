@@ -31,6 +31,8 @@ SECCIONES = {
     "settle_payload": ("4a. Cierre (200): una transacción", 1),
     "release": ("4b. Liberación (502): una sentencia", 0),
     "find_request": ("Consultar una petición", 0),
+    "cache_lookup": ("Caché de respuestas", 0),
+    "cache_store": ("Caché: guardar una respuesta", 0),
 }
 
 

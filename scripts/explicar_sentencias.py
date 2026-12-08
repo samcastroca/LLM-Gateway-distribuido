@@ -139,6 +139,21 @@ def main(argv=None) -> int:
         ("settle_payload", dict(cerrada, **cierre)),
         ("release", dict(liberada, attempts=3, latency_ms=900, error="simulado")),
         ("find_request", {"request_id": cerrada["request_id"]}),
+        (
+            "cache_store",
+            {
+                "cache_key": "a" * 64,
+                "model_alias": "mock",
+                "provider": "mock",
+                "model": "mock-1",
+                "response": "simulada",
+                "finish_reason": "stop",
+                "prompt_tokens": 5,
+                "completion_tokens": 50,
+                "ttl_s": 300,
+            },
+        ),
+        ("cache_lookup", {"cache_key": "a" * 64}),
     ]
     con_seq_scan = []
     for nombre, params in pasos:

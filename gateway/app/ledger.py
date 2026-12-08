@@ -5,6 +5,7 @@ completa que se reintenta ante fallos de la base (app/retry.py). Las reglas de i
 de «Reintentos e idempotencia»: reintentar nunca cobra dos veces ni duplica un registro.
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -17,10 +18,13 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from app.billing import Price
+from app.cache import CachedResponse
 from app.config import Settings, get_settings
 from app.db import get_pool
 from app.retry import with_retries
 from app.sql import SQL
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -145,6 +149,40 @@ class Ledger:
                 await conn.execute(SQL["release"], params)
 
         await with_retries(operation, deadline=self.deadline)
+
+    async def cache_lookup(self, cache_key: str) -> CachedResponse | None:
+        """La respuesta guardada para esta clave, si no venció (#24)."""
+
+        async def operation():
+            async with self.pool.connection() as conn:
+                return await (
+                    await conn.execute(SQL["cache_lookup"], {"cache_key": cache_key})
+                ).fetchone()
+
+        row = await with_retries(operation, deadline=self.deadline)
+        return CachedResponse(*row) if row else None
+
+    async def cache_store(
+        self, cache_key: str, model_alias: str, cached: CachedResponse, ttl_s: int
+    ):
+        """Guarda una respuesta. Un solo intento y sin errores hacia afuera: la petición ya se
+        cobró y registró, y una caché que no se escribió solo cuesta un acierto menos."""
+        params = {
+            "cache_key": cache_key,
+            "model_alias": model_alias,
+            "provider": cached.provider,
+            "model": cached.model,
+            "response": cached.content,
+            "finish_reason": cached.finish_reason,
+            "prompt_tokens": cached.prompt_tokens,
+            "completion_tokens": cached.completion_tokens,
+            "ttl_s": ttl_s,
+        }
+        try:
+            async with self.pool.connection() as conn:
+                await conn.execute(SQL["cache_store"], params)
+        except Exception as exc:  # noqa: BLE001 — cualquier fallo de la base se ignora aquí
+            log.warning("No se guardó la respuesta en la caché: %s", exc)
 
 
 def get_ledger(

@@ -154,6 +154,37 @@ La verificación de integridad sobre las sondas dio TODO OK. En otra corrida, la
 
 El clúster volvió a estar sano 30.3 s después del `docker start`.
 
+## Caché de respuestas (#24)
+
+Opcional y apagada por defecto ([ADR 0005](adr/0005-cache-de-respuestas.md)). Medido con el sistema
+completo y `CACHE_TTL_S=300`, en la misma máquina de las demás pruebas.
+
+**Dos peticiones idénticas seguidas** (cliente en el host, por Nginx a `127.0.0.1:8080`):
+
+| Alias | 1.ª (`X-Gateway-Cache: miss`) | 2.ª (`hit`) | En la base, la 2.ª |
+|---|---|---|---|
+| `ollama` (`llama3.2:1b`) | 934 ms, `gateway-1` | **108 ms**, `gateway-2` | `success`, `provider = 'cache'`, costo 0, `attempts = 0`, con payload |
+| `mock` (200 ms simulados) | 278 ms | 171 ms | igual |
+
+La segunda petición no llamó al proveedor, devolvió el mismo texto y `usage`, y la atendió **la otra
+instancia**: la caché vive en la base y la comparten. `verificar_integridad.py` después: TODO OK.
+
+**Bajo carga** (`escenario.py --sin-fallo --duracion 45 --equipo marketing`, 8 usuarios, el mismo
+mensaje siempre):
+
+| Caché | Peticiones (200) | p50 / p95 | Aciertos | Fallos | Integridad |
+|---|---|---|---|---|---|
+| apagada | 792 | 280 / 964 ms | — | 0 | TODO OK |
+| encendida | 654 | 346 / 1699 ms | todas salvo las primeras de cada usuario | 0 | TODO OK |
+
+Con un solo equipo, la caché **no sube el ritmo**. Un acierto igual reserva y cierra sobre la fila del
+equipo, que es el punto de serialización (#11), y además suma la lectura de la caché. Lo que ahorra es
+la llamada al proveedor y su costo. Las escrituras simultáneas de la misma clave (`ON CONFLICT DO
+UPDATE`) no dieron errores.
+
+> En Windows, un cliente que se conecta a `localhost` puede tardar hasta 2 s extra por petición:
+> intenta primero IPv6. Para medir latencias desde el host, usar `127.0.0.1`.
+
 ## Cómo reproducir
 
 Carga con un nodo apagado (#20), con el sistema levantado, desde `loadtest/`:

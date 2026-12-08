@@ -277,3 +277,37 @@ def test_chat_default_conmuta_hasta_el_mock(base, monkeypatch):
     )
     assert (provider, attempts, alias) == ("mock", 3, "chat-default")
     assert base.spent() - antes == cost  # se cobró con el precio del mock, que respondió
+
+
+def test_cache_la_segunda_no_llama_al_proveedor_ni_cobra(base, monkeypatch):
+    # El mock tarda 300 ms: un acierto debe responder sin esperarlo (#24).
+    monkeypatch.setenv("CACHE_TTL_S", "300")
+    monkeypatch.setenv("MOCK_LATENCY_MS", "300")
+    get_settings.cache_clear()
+    antes = base.spent()
+    primera, segunda = post(base), post(base)
+    assert (primera.status_code, segunda.status_code) == (200, 200), segunda.text
+    assert (primera.headers["X-Gateway-Cache"], segunda.headers["X-Gateway-Cache"]) == (
+        "miss",
+        "hit",
+    )
+    assert segunda.json()["choices"] == primera.json()["choices"]
+
+    filas = {
+        request_id: base.one(
+            "SELECT status, provider, model, cost, attempts, latency_ms FROM request_logs "
+            "WHERE request_id = %s",
+            request_id,
+        )
+        for request_id in (primera.headers["X-Request-Id"], segunda.headers["X-Request-Id"])
+    }
+    status1, provider1, _, cost1, attempts1, latencia1 = filas[primera.headers["X-Request-Id"]]
+    status2, provider2, model2, cost2, attempts2, latencia2 = filas[segunda.headers["X-Request-Id"]]
+    assert (status1, provider1, attempts1) == ("success", "mock", 1)
+    assert (status2, provider2, model2, cost2, attempts2) == ("success", "cache", "mock-1", 0, 0)
+    assert latencia1 >= 300 > latencia2
+    assert base.spent() - antes == cost1  # el acierto no cobró nada
+    assert base.one(
+        "SELECT count(*) FROM request_payloads WHERE request_id = %s",
+        segunda.headers["X-Request-Id"],
+    ) == (1,)

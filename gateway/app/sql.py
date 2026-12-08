@@ -16,6 +16,8 @@ REQUIRED = (
     "settle",
     "settle_payload",
     "release",
+    "cache_lookup",
+    "cache_store",
 )
 
 SQL: dict[str, str] = {p.stem: p.read_text(encoding="utf-8") for p in QUERIES_DIR.glob("*.sql")}

@@ -3,17 +3,19 @@
 import time
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 
 from app.aliases import ALIASES
 from app.auth import require_team
 from app.billing import actual_cost, estimate_cost, max_price
+from app.cache import CACHE_PROVIDER, CachedResponse, cache_key
 from app.config import Settings, get_settings
 from app.errors import all_providers_failed, budget_exceeded, invalid_request, model_not_found
 from app.ledger import Ledger, Reservation, get_ledger
-from app.providers import ChatRequest, Provider, ProviderError
+from app.providers import ChatRequest, ChatResult, Provider, ProviderError
 from app.schemas import ChatCompletionRequest
 
 router = APIRouter(prefix="/v1")
@@ -47,6 +49,16 @@ def output_limit(body: ChatCompletionRequest, settings: Settings) -> int:
     return value
 
 
+def cached_result(cached: CachedResponse) -> ChatResult:
+    return ChatResult(
+        content=cached.content,
+        prompt_tokens=cached.prompt_tokens,
+        completion_tokens=cached.completion_tokens,
+        finish_reason=cached.finish_reason,
+        model=cached.model,
+    )
+
+
 def validate_supported(body: ChatCompletionRequest) -> None:
     if body.stream:
         raise invalid_request(
@@ -65,6 +77,7 @@ def validate_supported(body: ChatCompletionRequest) -> None:
 async def chat_completions(
     body: ChatCompletionRequest,
     request: Request,
+    response: Response,
     team_id: Annotated[uuid.UUID, Depends(require_team)],
     settings: Annotated[Settings, Depends(get_settings)],
     providers: Annotated[dict[str, Provider], Depends(get_providers)],
@@ -77,6 +90,16 @@ async def chat_completions(
         raise model_not_found(body.model)
     chain = ALIASES[body.model]
     messages = [{"role": m.role, "content": m.content} for m in body.messages]
+
+    # Caché (#24, ADR 0005), solo con CACHE_TTL_S > 0. Un acierto pasa igual por la reserva y el
+    # cierre (queda registrado, y un equipo sin saldo recibe 429), pero cobra 0.
+    key = cached = None
+    if settings.cache_ttl_s > 0:
+        key = cache_key(
+            team_id, body.model, messages, max_tokens, body.temperature, body.top_p, body.stop
+        )
+        cached = await ledger.cache_lookup(key)
+        response.headers["X-Gateway-Cache"] = "hit" if cached else "miss"
 
     # Paso 2: reserva atómica. Los precios de la cadena se leen una vez: la estimación usa el
     # máximo (no se sabe qué eslabón responderá) y el cobro, el de quien respondió.
@@ -94,30 +117,34 @@ async def chat_completions(
         raise budget_exceeded()
 
     # Paso 3: la cadena de proveedores (sin base de datos). Un fallo pasa al siguiente eslabón.
+    # Con un acierto de caché no se llama a ninguno.
     failures: list[str] = []
-    for provider_name, model in chain:
-        chat_request = ChatRequest(
-            model=model,
-            messages=messages,
-            max_tokens=max_tokens,  # siempre se envía: el costo real nunca supera lo reservado
-            temperature=body.temperature,
-            top_p=body.top_p,
-            stop=body.stop,
-        )
-        try:
-            result = await providers[provider_name].complete(chat_request)
-            break
-        except ProviderError as exc:
-            failures.append(str(exc))
+    if cached:
+        provider_name, result = CACHE_PROVIDER, cached_result(cached)
     else:
-        # Paso 4b: liberación, con el resumen de cada fallo.
-        await ledger.release(
-            reservation,
-            attempts=len(failures),
-            latency_ms=elapsed_ms(started),
-            error="; ".join(failures),
-        )
-        raise all_providers_failed()
+        for provider_name, model in chain:
+            chat_request = ChatRequest(
+                model=model,
+                messages=messages,
+                max_tokens=max_tokens,  # siempre se envía: el costo real nunca supera lo reservado
+                temperature=body.temperature,
+                top_p=body.top_p,
+                stop=body.stop,
+            )
+            try:
+                result = await providers[provider_name].complete(chat_request)
+                break
+            except ProviderError as exc:
+                failures.append(str(exc))
+        else:
+            # Paso 4b: liberación, con el resumen de cada fallo.
+            await ledger.release(
+                reservation,
+                attempts=len(failures),
+                latency_ms=elapsed_ms(started),
+                error="; ".join(failures),
+            )
+            raise all_providers_failed()
 
     # Paso 4a: cierre en una transacción. Si la base falla aquí: 503 y la reserva queda retenida.
     await ledger.settle(
@@ -127,12 +154,25 @@ async def chat_completions(
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,
         # El eslabón que respondió es el siguiente a los que fallaron: se cobra con su precio.
-        cost=actual_cost(result.prompt_tokens, result.completion_tokens, prices[len(failures)]),
-        attempts=len(failures) + 1,
+        # Un acierto de caché no cobra: no hubo gasto en ningún proveedor.
+        cost=Decimal(0)
+        if cached
+        else actual_cost(result.prompt_tokens, result.completion_tokens, prices[len(failures)]),
+        attempts=0 if cached else len(failures) + 1,
         latency_ms=elapsed_ms(started),
         messages=messages,
         response=result.content,
     )
+    if key and not cached:
+        stored = CachedResponse(
+            provider_name,
+            result.model,
+            result.content,
+            result.finish_reason,
+            result.prompt_tokens,
+            result.completion_tokens,
+        )
+        await ledger.cache_store(key, body.model, stored, settings.cache_ttl_s)
 
     return {
         "id": f"chatcmpl-{request.state.request_id}",
