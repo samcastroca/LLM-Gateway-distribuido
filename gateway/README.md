@@ -46,12 +46,14 @@ borran al terminar; nunca tocan la del sistema.
 Con `DB_HOST=yb-dev` en el `.env` de la raíz (o en la variable de entorno), desde la raíz:
 
 ```bash
-docker compose --profile dev up -d --build --wait yb-dev gateway
+docker compose --profile dev up -d --build --wait yb-dev nginx
 curl localhost:8080/health    # {"status":"ok","instance":"gateway-1","database":"ok"}
 ```
 
-Nombrar los servicios levanta solo esos dos, no el clúster de 3 nodos. En el sistema completo
-(`docker compose up -d --wait`, `DB_HOST=haproxy`) el gateway entra al clúster por HAProxy.
+Nombrar los servicios levanta solo `yb-dev`, Nginx y sus dependencias (las dos instancias), no el
+clúster de 3 nodos. En el sistema completo (`docker compose up -d --wait`, `DB_HOST=haproxy`) las
+instancias entran al clúster por HAProxy. Se llega a ellas solo por Nginx
+([`infra/nginx/README.md`](../infra/nginx/README.md)); `X-Gateway-Instance` dice cuál respondió.
 
 **Windows:** el gateway se ejecuta en Docker. psycopg asíncrono no funciona con el event loop por
 defecto de Windows (Proactor), así que `uvicorn` directo en Windows no puede conectarse a la base;

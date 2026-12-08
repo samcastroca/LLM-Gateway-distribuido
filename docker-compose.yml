@@ -14,6 +14,35 @@ x-yugabyte: &yugabyte
     start_period: 180s
     start_interval: 3s
 
+x-gateway: &gateway
+  image: llm-gateway/gateway:local  # una sola imagen para las dos instancias
+  build:
+    context: .  # la raíz: la imagen incluye db/queries/
+    dockerfile: gateway/Dockerfile
+  restart: unless-stopped
+  environment: &gateway-env
+    DB_HOST: ${DB_HOST:-haproxy}
+    DB_PORT: ${DB_PORT:-5433}
+    DB_NAME: ${DB_NAME:-yugabyte}
+    DB_USER: ${DB_USER:-yugabyte}
+    DB_PASSWORD: ${DB_PASSWORD:-yugabyte}
+    DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-2}
+    DB_RETRY_DEADLINE: ${DB_RETRY_DEADLINE:-30}
+    DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-10000}
+    DEFAULT_MAX_TOKENS: ${DEFAULT_MAX_TOKENS:-512}
+    MAX_TOKENS_LIMIT: ${MAX_TOKENS_LIMIT:-4096}
+    MESSAGE_OVERHEAD_TOKENS: ${MESSAGE_OVERHEAD_TOKENS:-16}
+    MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-200}
+    MOCK_ERROR_RATE: ${MOCK_ERROR_RATE:-0.0}
+  healthcheck:
+    # Sano = /health responde 200 (la instancia y la base están disponibles).
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 90s
+    start_interval: 3s
+
 services:
   # --- Clúster YugabyteDB: 3 nodos, RF3 (issue #3) ---
   yb-node-1:
@@ -88,38 +117,37 @@ services:
     ports:
       - "127.0.0.1:${YB_DEV_PORT:-5434}:5433" # YSQL
 
-  # --- Gateway (issue #5). DB_HOST: haproxy en el sistema completo, yb-dev en desarrollo ---
-  gateway:
-    build:
-      context: .  # la raíz: la imagen incluye db/queries/
-      dockerfile: gateway/Dockerfile
-    container_name: gateway
-    restart: unless-stopped
+  # --- Gateway: dos instancias sin estado detrás de Nginx (issues #5 y #14).
+  #     DB_HOST: haproxy en el sistema completo, yb-dev en desarrollo.
+  gateway-1:
+    <<: *gateway
+    container_name: gateway-1
     environment:
-      DB_HOST: ${DB_HOST:-haproxy}
-      DB_PORT: ${DB_PORT:-5433}
-      DB_NAME: ${DB_NAME:-yugabyte}
-      DB_USER: ${DB_USER:-yugabyte}
-      DB_PASSWORD: ${DB_PASSWORD:-yugabyte}
-      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-2}
-      DB_RETRY_DEADLINE: ${DB_RETRY_DEADLINE:-30}
-      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-10000}
+      <<: *gateway-env
       GATEWAY_INSTANCE: gateway-1
-      DEFAULT_MAX_TOKENS: ${DEFAULT_MAX_TOKENS:-512}
-      MAX_TOKENS_LIMIT: ${MAX_TOKENS_LIMIT:-4096}
-      MESSAGE_OVERHEAD_TOKENS: ${MESSAGE_OVERHEAD_TOKENS:-16}
-      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-200}
-      MOCK_ERROR_RATE: ${MOCK_ERROR_RATE:-0.0}
+
+  gateway-2:
+    <<: *gateway
+    container_name: gateway-2
+    environment:
+      <<: *gateway-env
+      GATEWAY_INSTANCE: gateway-2
+
+  # --- Nginx: única entrada del host al gateway, round robin entre las instancias (#14) ---
+  nginx:
+    image: nginx:1.29.8-alpine
+    container_name: nginx
+    restart: unless-stopped
+    depends_on: [gateway-1, gateway-2]
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     ports:
-      - "127.0.0.1:${GATEWAY_PORT:-8080}:8000"
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:80"
     healthcheck:
-      # Sano = /health responde 200 (la instancia y la base están disponibles).
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/nginx-health"]
       interval: 10s
-      timeout: 5s
+      timeout: 3s
       retries: 3
-      start_period: 90s
-      start_interval: 3s
 
 volumes:
   yb-node-1-data:
