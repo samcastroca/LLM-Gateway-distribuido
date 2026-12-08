@@ -2,6 +2,7 @@
 *
 !dashboard
 !db/queries/dashboard
+!db/queries/claves
 dashboard/.venv
 dashboard/**/__pycache__
 dashboard/.pytest_cache

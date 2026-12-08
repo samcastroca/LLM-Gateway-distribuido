@@ -11,7 +11,7 @@ from streamlit.testing.v1 import AppTest
 import data
 from data import QUERIES, REQUIRED, DatabaseUnavailable, parameters
 
-APP = str(Path(__file__).resolve().parents[1] / "app.py")
+APP = str(Path(__file__).resolve().parents[1] / "app_pages" / "monitoreo.py")
 SERIE = {"minutos", "paso_s", "team_id"}
 # Parámetros que la app pasa a cada consulta: deben ser exactamente los del archivo .sql.
 APP_PARAMS = {
@@ -35,8 +35,14 @@ def test_la_app_pasa_los_parametros_de_cada_consulta(name):
 
 
 def test_sin_sql_duplicado_en_el_codigo():
-    """El SQL vive solo en db/queries/dashboard/: el código no tiene sentencias propias."""
-    for archivo in ("app.py", "data.py"):
+    """El SQL vive solo en db/queries/: el código no tiene sentencias propias."""
+    for archivo in (
+        "app.py",
+        "data.py",
+        "claves.py",
+        "app_pages/monitoreo.py",
+        "app_pages/claves.py",
+    ):
         texto = (Path(data.__file__).parent / archivo).read_text(encoding="utf-8")
         assert not re.search(r"\bSELECT\b|\bFROM\s+\w", texto), archivo
 

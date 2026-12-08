@@ -174,6 +174,8 @@ services:
       DB_NAME: ${DB_NAME:-yugabyte}
       DB_USER: ${DB_USER:-yugabyte}
       DB_PASSWORD: ${DB_PASSWORD:-yugabyte}
+      # Página «API keys» (#58): vacía, desactivada. Solo en .env, nunca en el repo.
+      DASHBOARD_ADMIN_PASSWORD: ${DASHBOARD_ADMIN_PASSWORD:-}
     ports:
       - "127.0.0.1:${DASHBOARD_PORT:-8501}:8501"
     healthcheck:

@@ -96,6 +96,10 @@ uv run --directory scripts generar_api_key.py listar                 # prefijos 
 uv run --directory scripts generar_api_key.py revocar sk-gw-AbCdEfGh # por su prefijo
 ```
 
+También desde el dashboard, en la página **«API keys»**: con `DASHBOARD_ADMIN_PASSWORD` en `.env`
+(y `docker compose up -d --wait dashboard`) se crean, listan y revocan con una contraseña de
+administración. Sin la variable, la página queda desactivada ([detalle](dashboard/README.md#api-keys-58)).
+
 Equipos del seed: `soporte` (US$50), `marketing` (US$20) y `herramientas-internas` (US$1, el de
 la demo). Modelos y precios en [`db/README.md`](db/README.md#cargar-los-datos-de-prueba).
 
