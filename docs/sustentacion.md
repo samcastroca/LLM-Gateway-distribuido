@@ -290,4 +290,5 @@ vez por `team_id`) que no se implementó en #12. ([Revisión](modelo-datos.md#re
 
 | # | Fecha | Sam explicó | Luis explicó | Demo en vivo | Dudas que quedaron | Cerradas antes del siguiente |
 |---|---|---|---|---|---|---|
-| — | 2026-12-08 | simulacro con Claude sobre el frente de datos (ver abajo) | — | — | — | — |
+| 1 | | | | | | |
+| 2 | | | | | | |
