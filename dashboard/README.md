@@ -39,12 +39,30 @@ perdido: la reserva queda retenida y a la vista (ver `docs/modelo-datos.md`).
 |---|---|
 | ![](../docs/img/dashboard/2-trafico-durante-la-caida.png) | ![](../docs/img/dashboard/4-recuperado.png) |
 
+## API keys (#58)
+
+La página **«API keys»** (menú de la barra lateral) crea, lista y revoca las claves de los equipos,
+como `scripts/generar_api_key.py`:
+
+- **Desactivada** si `DASHBOARD_ADMIN_PASSWORD` está vacía (por defecto). Para activarla, ponerla en
+  `.env` y `docker compose up -d --wait dashboard`. Las gráficas de «Monitoreo» no piden contraseña.
+- **Crear**: se elige el equipo y la clave se muestra **una sola vez**, con un ejemplo de uso; en la
+  base queda solo su SHA-256 y el prefijo (`sk-gw-` + 8 caracteres).
+- **Listar**: equipo, prefijo, estado y fechas. Nunca la clave.
+- **Revocar**: se elige una clave activa y se confirma; el gateway la rechaza (401) desde la
+  siguiente petición.
+
+Las sentencias están en `db/queries/claves/` ([contrato](../docs/modelo-datos.md#administración-de-api-keys-58)).
+
 ## Código
 
 | Archivo | Qué hace |
 |---|---|
 | `data.py` | carga `db/queries/dashboard/*.sql` (la única fuente del SQL) y ejecuta cada consulta con una conexión corta; un error de base → `DatabaseUnavailable` |
-| `app.py` | la página: un fragmento por panel, gráficos Altair con la paleta validada (estados con su color reservado y etiqueta; proveedores en orden fijo) |
+| `app.py` | el enrutador (`st.navigation`): las páginas «Monitoreo» y «API keys» |
+| `claves.py` | crear, listar y revocar claves con `db/queries/claves/*.sql`, y la comprobación de la contraseña; sin Streamlit |
+| `app_pages/claves.py` | la página «API keys» |
+| `app_pages/monitoreo.py` | la página de monitoreo: un fragmento por panel, gráficos Altair con la paleta validada (estados con su color reservado y etiqueta; proveedores en orden fijo) |
 | `.streamlit/config.toml` | tema claro (la paleta está validada contra la superficie clara) y barra sin menú de despliegue |
 
 psycopg síncrono: Streamlit no es asíncrono, así que el dashboard también corre directo en Windows.

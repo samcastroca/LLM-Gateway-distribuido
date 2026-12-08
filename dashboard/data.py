@@ -56,9 +56,14 @@ def query(name: str, params: dict | None = None) -> pd.DataFrame:
     missing = parameters(name) - params.keys()
     if missing:
         raise ValueError(f"{name}.sql necesita {sorted(missing)}")
+    return run(QUERIES[name], params)
+
+
+def run(sql: str, params: dict) -> pd.DataFrame:
+    """Ejecuta una sentencia de db/queries/ y devuelve sus filas (también las de un RETURNING)."""
     try:
         with connect() as conn, conn.cursor() as cur:
-            cur.execute(QUERIES[name], params)
+            cur.execute(sql, params)
             columns = [c.name for c in cur.description]
             return pd.DataFrame(cur.fetchall(), columns=columns)
     except psycopg.Error as exc:

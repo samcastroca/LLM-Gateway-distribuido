@@ -56,7 +56,8 @@ registrados, y #19 puede comparar con `=`. El gateway calcula con `decimal.Decim
   `CHECK ((status = 'revoked') = (revoked_at IS NOT NULL))`.
 - La clave en texto plano nunca llega a la base.
 - Formato de la clave: `sk-gw-` seguido de 43 caracteres base64url, 256 bits de `secrets` (49 en
-  total). La crea y la revoca `scripts/generar_api_key.py` (#8).
+  total). La crean y la revocan `scripts/generar_api_key.py` (#8) y la página «API keys» del dashboard
+  ([#58](#administración-de-api-keys-58)).
 
 ### `team_usage` — tabla crítica
 
@@ -230,6 +231,22 @@ cuando cae el nodo al que la mandó HAProxy.
 - **En el cierre:** la petición queda en `reserved`. `errores.sql` la cuenta como `no_cerradas`
   cuando pasa de `no_cerrada_s` segundos, junto con las de una instancia que se cayó a mitad de
   una petición.
+
+### Administración de API keys (#58)
+
+La página «API keys» del dashboard (protegida con `DASHBOARD_ADMIN_PASSWORD`) usa las sentencias de
+[`db/queries/claves/`](../db/queries/claves/). Hace lo mismo que `generar_api_key.py`: genera la
+clave en el dashboard, la muestra una sola vez y la base recibe solo su SHA-256 y su prefijo.
+
+| Archivo | Qué hace | Plan |
+|---|---|---|
+| `equipos.sql` | `team_id` y nombre de cada equipo | recorre `teams` (una fila por equipo) |
+| `listar.sql` | cada clave con equipo, prefijo, estado y fechas; nunca la clave | recorre `api_keys` (una fila por clave) |
+| `crear.sql` | `INSERT INTO api_keys (key_hash, team_id, key_prefix) … RETURNING key_prefix` | escritura por PK |
+| `revocar.sql` | `UPDATE api_keys SET status = 'revoked', revoked_at = now() WHERE key_hash = … AND status = 'active' RETURNING key_prefix` | lectura por PK (con hint); 0 filas: ya estaba revocada |
+
+`listar.sql` devuelve `key_hash` para revocar sin ambigüedad (dos claves podrían compartir prefijo),
+pero la página no lo muestra. El hash no es secreto: no permite reconstruir la clave.
 
 ### Revisión con datos reales (#11)
 
