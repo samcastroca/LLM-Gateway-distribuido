@@ -29,6 +29,9 @@ Son la respuesta a la pregunta problema y lo que se defiende en la sustentación
 - **Reserva atómica**: el saldo se verifica y descuenta en una sola sentencia condicional
   (`UPDATE ... WHERE spent + :costo <= budget`) que en la misma sentencia deja el log en
   `reserved` (ADR 0004). Cero filas → 429.
+- **Estimación como cota superior**: la reserva cuenta la entrada en bytes UTF-8 con el precio
+  máximo de la cadena del alias, y el gateway siempre reenvía el límite de salida al proveedor; así
+  el costo real nunca supera lo reservado. Regla exacta en `docs/contrato-api.md`.
 - **Cierre en una transacción**: log `reserved` → `success` + ajuste de la reserva +
   `request_payloads` juntos. Si todos los proveedores fallan, la reserva se libera y el log queda
   `provider_error`. Reintentar cualquier paso es seguro (idempotencia por `request_id`).
@@ -54,8 +57,9 @@ El detalle está en [`CONTRIBUTING.md`](CONTRIBUTING.md); lo esencial:
 
 - Cada cambio nace de un issue. Rama `tipo/<n-issue>-slug` (`feat/12-reserva-gateway`),
   Conventional Commits en español, sin `Co-Authored-By`.
-- PR a `main` con `Closes #n`, la evidencia de cada criterio de aceptación (salida de comandos) y
-  la aprobación del otro integrante. `main` está protegida.
+- PR a `main` con `Closes #n` y la evidencia de cada criterio de aceptación (salida de comandos).
+  `main` solo acepta PRs; la aprobación no es obligatoria para fusionar, pero se pide revisión al
+  otro integrante y, si se fusionó sin ella, la hace después en el mismo PR.
 - Al revisar, el revisor debe poder explicar el cambio: la sustentación vale el 50 % y cada
   integrante defiende también el frente que no escribió.
 
