@@ -21,6 +21,7 @@ def provider(handler, *, api_key=KEY, requires_key=True, timeout=5.0):
         client=client,
         timeout=timeout,
         message_overhead=16,
+        tools_overhead=256,
         api_key=api_key,
         requires_key=requires_key,
     )

@@ -118,7 +118,7 @@ def test_alias_desconocido_404(client):
     ("extra", "param"),
     [
         ({"n": 2}, "n"),
-        ({"tools": [{"type": "function", "function": {"name": "f"}}]}, "tools"),
+        ({"function_call": "auto"}, "function_call"),  # la forma antigua de las herramientas
         ({"functions": [{"name": "f"}]}, "functions"),
     ],
 )
@@ -138,7 +138,7 @@ def test_limite_de_salida_demasiado_grande_400(client, field):
     [
         ({"messages": [{"role": "user", "content": "Hola"}]}, "model"),
         ({"model": "mock", "messages": []}, "messages"),
-        ({"model": "mock", "messages": [{"role": "tool", "content": "x"}]}, "messages.0.role"),
+        ({"model": "mock", "messages": [{"role": "developer", "content": "x"}]}, "messages.0.role"),
         (
             {"model": "mock", "messages": [{"role": "user", "content": [{"type": "text"}]}]},
             "messages.0.content",

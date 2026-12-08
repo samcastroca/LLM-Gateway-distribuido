@@ -53,7 +53,7 @@ pasa al siguiente de la cadena (#16).
 | Campo | Tipo | Regla |
 |---|---|---|
 | `model` | string | **Obligatorio.** Alias. Desconocido → 404 `model_not_found`. |
-| `messages` | array | **Obligatorio**, no vacío. Cada elemento: `role` ∈ `system`, `user`, `assistant`; `content` string. |
+| `messages` | array | **Obligatorio**, no vacío. Cada elemento: `role` ∈ `system`, `user`, `assistant`, `tool`; `content` string. Con herramientas (#62): un mensaje `assistant` puede traer `tool_calls` y `content` null; uno `tool` lleva `tool_call_id`. Otras combinaciones → 400 con `param` `messages.N`. |
 | `max_completion_tokens` | entero > 0 | Límite de tokens de salida. Si vienen este y `max_tokens`, manda este. |
 | `max_tokens` | entero > 0 | Nombre antiguo del anterior; se acepta por compatibilidad. |
 | `temperature`, `top_p` | número | Se reenvían al proveedor. |
@@ -61,7 +61,10 @@ pasa al siguiente de la cadena (#16).
 | `response_format` | objeto | Salida en JSON (#60). `{"type": "text"}` (por defecto), `{"type": "json_object"}` o `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`. Se reenvía a Ollama y Gemini; el mock responde un JSON mínimo que cumple el esquema. Cualquier otra forma → 400 `invalid_request` con `param` que empieza por `response_format`. |
 | `stream` | booleano | `true` → 400 `stream_not_supported`. `false` o ausente: normal. |
 | `n` | entero | Mayor que 1 → 400 `unsupported_parameter`. |
-| `tools`, `tool_choice`, `functions`, `function_call` | — | Presentes → 400 `unsupported_parameter`. |
+| `tools` | array | Herramientas (#62), solo de tipo `function` (`name`: letras, números, `_` y `-`, hasta 64). Se reenvían a Ollama y Gemini. |
+| `tool_choice` | string u objeto | `none`, `auto`, `required` o `{"type": "function", "function": {"name": ...}}` (debe estar en `tools`). Se reenvía. |
+| `parallel_tool_calls` | booleano | Se reenvía. |
+| `functions`, `function_call` | — | La forma antigua de las herramientas: presentes → 400 `unsupported_parameter`. |
 
 - **Límite efectivo de salida**: `max_completion_tokens` → `max_tokens` → `DEFAULT_MAX_TOKENS`.
   Si supera `MAX_TOKENS_LIMIT` → 400 `max_tokens_too_large`. El gateway **siempre** envía este límite
@@ -106,7 +109,14 @@ Objeto `chat.completion` de OpenAI. `id` es `chatcmpl-` seguido del `X-Request-I
 }
 ```
 
-`finish_reason` es `stop` o `length` (se alcanzó el límite de salida). Los modelos reales y sus
+Con herramientas, si el modelo pide llamarlas: `message.content` es null, `message.tool_calls` trae
+`[{"id", "type": "function", "function": {"name", "arguments"}}]` (`arguments` es JSON en texto) y
+`finish_reason` es `tool_calls`. Una llamada de Gemini trae además `extra_content` con la firma de su
+razonamiento: el cliente debe devolverla tal cual en el mensaje `assistant` del turno siguiente. Si no
+la devuelve (LangChain no la conserva), el gateway envía a Gemini el valor de reemplazo que documenta
+Google (`skip_thought_signature_validator`).
+
+`finish_reason` es `stop`, `length` (se alcanzó el límite de salida) o `tool_calls`. Los modelos reales y sus
 precios están en `db/seed.sql` (#8); las cadenas de cada alias, en la configuración del gateway (#16).
 
 ## Regla de costo
@@ -119,7 +129,9 @@ nunca con `float`: el resultado tiene exactamente 12 decimales, la escala de `sp
 **Reserva (antes de llamar al proveedor):**
 
 ```
-tokens_entrada_max = Σ por mensaje (bytes_utf8(role) + bytes_utf8(content) + MESSAGE_OVERHEAD_TOKENS)
+tokens_entrada_max = Σ por mensaje (bytes_utf8(role) + bytes_utf8(content) + MESSAGE_OVERHEAD_TOKENS
+                                    + bytes_utf8(json(tool_calls)) + bytes_utf8(tool_call_id))
+                     + [con tools] bytes_utf8(json(tools)) + TOOLS_OVERHEAD_TOKENS
 costo_estimado     = ( tokens_entrada_max × max(input_usd_per_mtok de la cadena)
                      + limite_salida      × max(output_usd_per_mtok de la cadena) ) / 1 000 000
 ```
@@ -128,6 +140,11 @@ costo_estimado     = ( tokens_entrada_max × max(input_usd_per_mtok de la cadena
   byte, así que `bytes_utf8` es una **cota superior** de los tokens de entrada sin depender del
   tokenizer de cada proveedor. `MESSAGE_OVERHEAD_TOKENS` cubre los tokens especiales que agrega la
   plantilla de chat por mensaje.
+- **Herramientas (#62):** el proveedor pone su definición en el prompt, así que cuentan por bytes,
+  igual que las llamadas y resultados de los mensajes. `TOOLS_OVERHEAD_TOKENS` (256) cubre el texto
+  fijo con que la plantilla las presenta. Medido en Ollama: ~85 tokens fijos, y cada herramienta
+  cuesta ~4 bytes por token (una de 305 bytes, 68 tokens). Con Ollama, Gemini y el mock, el costo real
+  quedó entre el 2 % y el 17 % de lo reservado.
 - Se usa el precio **máximo** de la cadena porque no se sabe de antemano qué proveedor responderá.
 - Como el límite de salida siempre se reenvía, el costo real nunca supera el estimado, y el cierre
   nunca deja `spent` por encima del presupuesto.
@@ -192,7 +209,7 @@ Formato de error de OpenAI, con el `X-Request-Id` también en el mensaje para fa
 |---|---|---|---|---|---|
 | 400 | `invalid_request_error` | `invalid_request` | campo | JSON inválido, falta `model`/`messages`, `role` o `content` inválidos | `false` |
 | 400 | `invalid_request_error` | `stream_not_supported` | `stream` | `stream: true` | `false` |
-| 400 | `invalid_request_error` | `unsupported_parameter` | campo | `n > 1`, `tools`, `functions` y similares | `false` |
+| 400 | `invalid_request_error` | `unsupported_parameter` | campo | `n > 1`, `functions`, `function_call` | `false` |
 | 400 | `invalid_request_error` | `max_tokens_too_large` | el campo enviado (`max_completion_tokens` o `max_tokens`) | límite de salida > `MAX_TOKENS_LIMIT` | `false` |
 | 401 | `authentication_error` | `invalid_api_key` | `null` | falta la clave, no existe o está revocada (mismo mensaje en los tres casos) | `false` |
 | 404 | `invalid_request_error` | `model_not_found` | `model` | alias desconocido | `false` |
@@ -233,6 +250,7 @@ Los estados, las sentencias de cada paso y las reglas de reintento están en
 | `DEFAULT_MAX_TOKENS` | `512` | límite de salida si el cliente no envía ninguno |
 | `MAX_TOKENS_LIMIT` | `4096` | límite máximo aceptado |
 | `MESSAGE_OVERHEAD_TOKENS` | `16` | tokens de plantilla por mensaje en la estimación |
+| `TOOLS_OVERHEAD_TOKENS` | `256` | tokens fijos de la plantilla de herramientas en la estimación (#62) |
 | `GATEWAY_INSTANCE` | — | valor de `X-Gateway-Instance` |
 | `CACHE_TTL_S` | `0` | segundos que vale una respuesta en la caché; 0 la apaga ([ADR 0005](adr/0005-cache-de-respuestas.md)) |
 

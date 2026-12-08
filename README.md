@@ -123,9 +123,10 @@ Para probarlo sin instalar nada: `uv run --no-project --with openai python ejemp
 errores y reglas de costo en [`docs/contrato-api.md`](docs/contrato-api.md).
 
 Con **LangChain** es lo mismo: `ChatOpenAI(model="chat-default", base_url="http://127.0.0.1:8080/v1",
-api_key="sk-gw-...")`. Funcionan `invoke`, `batch`, las cadenas con prompts y la salida estructurada
-(`with_structured_output(Modelo)`, que usa `response_format`). No funcionan `stream()` ni las
-herramientas (`bind_tools`): el gateway responde 400.
+api_key="sk-gw-...")`. Funcionan `invoke`, `batch`, las cadenas con prompts, la salida estructurada
+(`with_structured_output(Modelo)`) y las herramientas (`bind_tools` y agentes) con Gemini,
+`chat-default` y el mock. `llama3.2:1b` es demasiado pequeño para llamar herramientas bien: devuelve
+argumentos mal formados, también sin el gateway. `stream()` no funciona: el gateway responde 400.
 
 ### Modelos reales: Ollama y Gemini
 

@@ -63,13 +63,20 @@ los tests no se ven afectados porque no abren conexiones reales.
 
 Siguen [`docs/contrato-api.md`](../docs/contrato-api.md). Orden de validación de
 `/v1/chat/completions`: autenticación (401) → esquema del cuerpo (400 `invalid_request`, nunca el 422
-de FastAPI) → `stream`, `n` y `tools` (400) → límite de salida (400 `max_tokens_too_large`) → alias
+de FastAPI) → `stream`, `n` y `functions` (400) → límite de salida (400 `max_tokens_too_large`) → alias
 (404). El límite efectivo (`max_completion_tokens` → `max_tokens` → `DEFAULT_MAX_TOKENS`) se envía
 siempre al proveedor.
 
 `response_format` (`json_object` o `json_schema`, #60) se valida en el esquema y se reenvía a Ollama y
 Gemini. El mock responde un JSON mínimo que cumple el esquema (`app/providers/json_ejemplo.py`), así
 las pruebas y la demo cubren la salida estructurada sin un modelo real.
+
+Herramientas (#62): `tools`, `tool_choice` y `parallel_tool_calls` se reenvían a Ollama y Gemini, con
+los mensajes `assistant` con `tool_calls` y los `tool` con su resultado. La estimación suma los bytes
+de las herramientas y `TOOLS_OVERHEAD_TOKENS`. A Gemini se le completa la firma de las llamadas que
+el cliente no devolvió (`extra_content`). El mock pide la primera herramienta (o la de `tool_choice`)
+con argumentos de ejemplo y, al recibir el resultado, responde texto. Las peticiones con herramientas
+no se cachean.
 
 ## Presupuesto y registro
 

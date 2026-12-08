@@ -120,11 +120,9 @@ def test_mal_formado_400_con_param_response_format(setup, formato):
     assert not spy.sent
 
 
-def test_tools_y_stream_siguen_rechazados(setup):
+def test_stream_sigue_rechazado(setup):
     client, _ = setup
     assert post(client, response_format={"type": "json_object"}, stream=True).status_code == 400
-    tools = [{"type": "function", "function": {"name": "f", "parameters": {}}}]
-    assert post(client, tools=tools).status_code == 400
 
 
 def test_proveedor_compatible_envia_response_format():
@@ -140,6 +138,7 @@ def test_proveedor_compatible_envia_response_format():
         client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
         timeout=5.0,
         message_overhead=16,
+        tools_overhead=256,
     )
     formato = schema_de(Ciudad)
     asyncio.run(
