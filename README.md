@@ -122,6 +122,11 @@ print(respuesta.choices[0].message.content, respuesta.usage)
 Para probarlo sin instalar nada: `uv run --no-project --with openai python ejemplo.py`. Endpoints,
 errores y reglas de costo en [`docs/contrato-api.md`](docs/contrato-api.md).
 
+Con **LangChain** es lo mismo: `ChatOpenAI(model="chat-default", base_url="http://127.0.0.1:8080/v1",
+api_key="sk-gw-...")`. Funcionan `invoke`, `batch`, las cadenas con prompts y la salida estructurada
+(`with_structured_output(Modelo)`, que usa `response_format`). No funcionan `stream()` ni las
+herramientas (`bind_tools`): el gateway responde 400.
+
 ### Modelos reales: Ollama y Gemini
 
 | Alias | Responde |

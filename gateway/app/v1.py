@@ -96,7 +96,14 @@ async def chat_completions(
     key = cached = None
     if settings.cache_ttl_s > 0:
         key = cache_key(
-            team_id, body.model, messages, max_tokens, body.temperature, body.top_p, body.stop
+            team_id,
+            body.model,
+            messages,
+            max_tokens,
+            body.temperature,
+            body.top_p,
+            body.stop,
+            response_format=body.output_format(),
         )
         cached = await ledger.cache_lookup(key)
         response.headers["X-Gateway-Cache"] = "hit" if cached else "miss"
@@ -130,6 +137,7 @@ async def chat_completions(
                 temperature=body.temperature,
                 top_p=body.top_p,
                 stop=body.stop,
+                response_format=body.output_format(),
             )
             try:
                 result = await providers[provider_name].complete(chat_request)
