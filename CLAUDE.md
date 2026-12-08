@@ -83,6 +83,9 @@ Se agregan aquí cuando el issue que los crea se fusiona.
 - Gateway: API compatible con OpenAI en `http://localhost:8080/v1` vía Nginx. Alias `chat-default`
   (Gemini → Ollama → mock), `gemini`, `ollama` y `mock`; ejemplo con el SDK `openai` en `README.md`.
   Ollama corre en el host: `ollama serve` y `ollama pull llama3.2:1b`. Gemini: `GEMINI_API_KEY` en `.env`.
+- Carga (#20), con el sistema levantado: `uv run escenario.py` dentro de `loadtest/` (Locust por Nginx,
+  `yb-node-2` apagado de t=40 a t=80, integridad al final; `--sin-fallo`, `--equipo`). Resultados en
+  `loadtest/results/<fecha>/resumen.md`.
 - Dashboard (#17): `uv run pytest` en `dashboard/`; `DASHBOARD_TEST_DB_PORT=15433 uv run pytest` también
   contra el clúster. Usa `db/queries/dashboard/` tal cual (sin SQL propio). Detalle en `dashboard/README.md`.
 
