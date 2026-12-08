@@ -15,8 +15,9 @@ La Etapa 0 (contratos) bloquea todo lo demás: los dos frentes se integran contr
 3. Commits con [Conventional Commits](https://www.conventionalcommits.org/es/) en español:
    `feat(gateway): reserva atómica del presupuesto`. Ámbitos: `db`, `infra`, `gateway`,
    `dashboard`, `loadtest`, `scripts`, `docs`. Sin `Co-Authored-By`.
-4. PR a `main` con la plantilla completa y `Closes #n`. Se fusiona con **squash** tras la
-   aprobación del otro integrante y el CI en verde.
+4. PR a `main` con la plantilla completa y `Closes #n`, pidiendo revisión al otro integrante.
+   Se fusiona con **squash** con el CI en verde. GitHub no exige aprobación: si el PR se
+   fusiona antes de que el otro lo revise, la revisión se hace después en el mismo PR.
 5. Borrar la rama al fusionar.
 
 ## Revisión
@@ -39,7 +40,7 @@ Un issue está hecho cuando:
 - [ ] La documentación afectada está actualizada en el mismo PR (ver «Documentación viva» en
       [`CLAUDE.md`](CLAUDE.md)).
 - [ ] No hay secretos en el diff: las claves van en `.env`, que no se versiona.
-- [ ] El otro integrante aprobó el PR.
+- [ ] El otro integrante revisó el PR (antes de fusionar o, si no fue posible, después).
 
 ## Secretos
 

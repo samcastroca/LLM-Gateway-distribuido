@@ -54,8 +54,9 @@ El detalle está en [`CONTRIBUTING.md`](CONTRIBUTING.md); lo esencial:
 
 - Cada cambio nace de un issue. Rama `tipo/<n-issue>-slug` (`feat/12-reserva-gateway`),
   Conventional Commits en español, sin `Co-Authored-By`.
-- PR a `main` con `Closes #n`, la evidencia de cada criterio de aceptación (salida de comandos) y
-  la aprobación del otro integrante. `main` está protegida.
+- PR a `main` con `Closes #n` y la evidencia de cada criterio de aceptación (salida de comandos).
+  `main` solo acepta PRs; la aprobación no es obligatoria para fusionar, pero se pide revisión al
+  otro integrante y, si se fusionó sin ella, la hace después en el mismo PR.
 - Al revisar, el revisor debe poder explicar el cambio: la sustentación vale el 50 % y cada
   integrante defiende también el frente que no escribió.
 
