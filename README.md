@@ -34,7 +34,8 @@ Detalle en [`docs/arquitectura.md`](docs/arquitectura.md):
 - [flujo de una petición](docs/arquitectura.md#flujo-de-una-petición), con el SQL de cada paso;
 - [qué pasa ante cada falla](docs/arquitectura.md#comportamiento-ante-fallos);
 - [cómo se distribuyen los datos](docs/arquitectura.md#distribución-de-los-datos): fragmentación
-  horizontal, replicación y fragmentación vertical, con evidencia del clúster.
+  horizontal, replicación y fragmentación vertical, con evidencia del clúster;
+- [latencia antes, durante y después de apagar un nodo](docs/arquitectura.md#latencia-antes-durante-y-después-de-la-falla).
 
 El modelo de datos está en [`docs/modelo-datos.md`](docs/modelo-datos.md) y la API, en
 [`docs/contrato-api.md`](docs/contrato-api.md).

@@ -320,4 +320,53 @@ tengan las mismas tablets.
 Con dos nodos apagados ya no hay mayoría: no hay escrituras, y el gateway responde 503 sin cobrar
 ni registrar ([medido en #18](pruebas.md#fallos-de-nodos-18)).
 
-<!-- Métricas de carga (latencia antes, durante y después de la falla): se agregan con #20. -->
+### Latencia antes, durante y después de la falla
+
+Medido con la prueba de carga de #20 ([`escenario.py`](pruebas.md#carga-con-un-nodo-apagado-20)):
+8 usuarios contra el equipo `marketing` por Nginx, proveedor simulado de 200 ms, `yb-node-2`
+apagado en t=41.1 s y encendido en t=80.6 s. Son las 3180 respuestas de la corrida, todas 200,
+agrupadas por el segundo en que **terminaron**:
+
+```mermaid
+xychart-beta
+    title "Respuestas por segundo, cada 5 s (yb-node-2 apagado de t=41 a t=81)"
+    x-axis "segundo de la prueba" ["0", "5", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55", "60", "65", "70", "75", "80", "85", "90", "95", "100", "105", "110", "115"]
+    y-axis "respuestas por segundo" 0 --> 40
+    bar [19.0, 33.6, 33.6, 31.6, 32.8, 31.6, 34.6, 20.4, 0, 0, 10.4, 34.2, 34.8, 34.6, 31.6, 29.6, 11.6, 28.8, 33.8, 32.2, 30.8, 28.0, 34.0, 24.4]
+```
+
+| Tramo | Segundos | Respuestas | Por segundo | p50 | p95 | Máx. |
+|---|---|---|---|---|---|---|
+| 1 · antes del apagado | 0–41.1 | 1186 | 28.9 | 232 ms | 303 ms | 2.5 s |
+| 2 · pausa de las escrituras | 41.1–55.0 | 52 | 3.7 | 227 ms | 15.7 s | 15.7 s |
+| 3 · nodo apagado, ya recuperado | 55.0–80.6 | 838 | 32.7 | 228 ms | 285 ms | 0.9 s |
+| 4 · nodo encendido de nuevo | 80.6–119.6 | 1104 | 28.3 | 242 ms | 439 ms | 2.8 s |
+
+Cómo se lee:
+
+1. **Antes**, ~30 respuestas por segundo con un p95 de 0.3 s. El primer tramo de 5 s es más bajo
+   porque Locust todavía está arrancando.
+2. **Al apagar el nodo**, no termina ninguna petición durante 14.5 s. Las escrituras esperan a que
+   Raft elija líderes nuevos para los tablets que lideraba `yb-node-2`, en especial los de estado de
+   transacciones. El gateway reintenta en lugar de fallar, así que las peticiones en vuelo **esperan**
+   y terminan bien: de ahí el máximo de 15.7 s. El tramo dura los 13.9 s del tiempo de recuperación
+   de #20, igual que la pausa que midió #18 (15–18 s).
+3. **Con el nodo todavía apagado**, el sistema vuelve al ritmo y la latencia de antes. Con 2 de 3
+   réplicas, cada tablet sigue teniendo mayoría: no hace falta el tercer nodo para escribir.
+4. **Al encender el nodo**, hay una baja breve (t=80–85: 11.6 por segundo, p95 de 2.3 s) mientras
+   el nodo se pone al día y el master le devuelve líderes; después, de nuevo como antes.
+
+En todo el recorrido: **0 fallos** y verificación de integridad TODO OK (3180 éxitos en la base =
+3180 respuestas 200). Otra corrida idéntica (`validacion-60s-2`, apagado en t=40.7 s) da lo mismo:
+
+| Tramo | Respuestas | Por segundo | p50 | p95 |
+|---|---|---|---|---|
+| 1 · antes | 1101 | 27.1 | 234 ms | 382 ms |
+| 2 · pausa | 38 | 2.7 | 233 ms | 15.6 s |
+| 3 · nodo apagado, recuperado | 769 | 30.2 | 229 ms | 308 ms |
+| 4 · nodo encendido | 1104 | 28.3 | 233 ms | 403 ms |
+
+> Los tramos 2 y 3 los separa el tiempo de recuperación que calcula `escenario.py`. Cada respuesta
+> se ubica por su fin (inicio + latencia, de `respuestas.csv`), contado desde el inicio de la primera
+> petición. `escenario.py` mide sus eventos desde un instante tomado justo antes de lanzar Locust:
+> la diferencia es de menos de 1 s.
