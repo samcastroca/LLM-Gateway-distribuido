@@ -2,6 +2,7 @@ import uuid
 from decimal import Decimal
 
 import openai
+import psycopg
 import pytest
 from conftest import FakeLedger, FakePool
 from fastapi.testclient import TestClient
@@ -13,6 +14,7 @@ from app.ledger import get_ledger
 from app.main import app
 from app.providers import MockProvider
 from app.providers.mock import COMPLETION_TOKENS
+from app.retry import with_retries
 from app.v1 import get_providers
 
 TEAM_ID = uuid.UUID("11111111-2222-3333-4444-555555555555")
@@ -201,6 +203,41 @@ def test_proveedor_falla_libera_la_reserva():
         test_client.post("/v1/chat/completions", json=body(), headers=HEADERS)
     assert ledger.spent == 0
     assert list(ledger.logs.values()) == ["provider_error"]
+
+
+class FlakyLedger(FakeLedger):
+    """Ledger cuya reserva falla con errores reales de la base antes de funcionar."""
+
+    def __init__(self, failures: int):
+        super().__init__()
+        self.failures = failures
+
+    async def reserve(self, r, latency_ms):
+        async def operation():
+            if self.failures:
+                self.failures -= 1
+                raise psycopg.errors.SerializationFailure("could not serialize access")
+            return await FakeLedger.reserve(self, r, latency_ms)
+
+        return await with_retries(operation, deadline=0.3)
+
+
+def test_error_transitorio_y_despues_exito_200():
+    ledger = FlakyLedger(failures=1)
+    for test_client in make_client(MockProvider(0, 0.0), ledger):
+        response = test_client.post("/v1/chat/completions", json=body(), headers=HEADERS)
+    assert response.status_code == 200
+    assert list(ledger.logs.values()) == ["success"]
+
+
+def test_base_caida_persistente_503_sin_cobrar():
+    ledger = FlakyLedger(failures=10_000)
+    for test_client in make_client(MockProvider(0, 0.0), ledger):
+        response = test_client.post("/v1/chat/completions", json=body(), headers=HEADERS)
+    error = assert_error(response, 503, "database_unavailable", None)
+    assert error["type"] == "service_unavailable_error"
+    assert response.headers["Retry-After"] == "2"
+    assert ledger.spent == 0 and ledger.logs == {}
 
 
 def test_models_lista_los_alias(client):

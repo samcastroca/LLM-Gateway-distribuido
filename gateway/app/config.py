@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     # Segundos máximos para obtener una conexión y responder SELECT 1; con la base caída,
     # /health responde 503 en este tiempo en lugar de quedarse colgado.
     db_connect_timeout: float = 2.0
+    # Plazo total de reintentos de cada paso ante fallos de la base. Al apagar un nodo las
+    # escrituras se detienen ~15 s (medido en #11); con menos, la demo vería 503.
+    db_retry_deadline: float = Field(30.0, gt=0)
+    # Tiempo máximo de cada sentencia; si vence (57014) se reintenta dentro del plazo.
+    db_statement_timeout_ms: int = Field(10_000, gt=0)
     gateway_instance: str = "gateway-local"
     # Límite de tokens de salida si el cliente no envía ninguno, y máximo aceptado (contrato)
     default_max_tokens: int = Field(512, gt=0)

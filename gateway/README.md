@@ -77,9 +77,30 @@ Pasos 2–4 del flujo (`docs/modelo-datos.md`), con las sentencias de `db/querie
 4. Cierre en **una transacción** (`settle.sql` + `settle_payload.sql`): log `success`, `spent` ajustado
    al costo real y los textos en `request_payloads` → 200.
 
-El pool trabaja en `autocommit`: la reserva queda confirmada antes de llamar al proveedor. Un error
-de base en cualquier paso → 503 (fail closed); si ocurre en el cierre, la reserva queda retenida en
-`reserved`. Los reintentos con backoff son #13.
+El pool trabaja en `autocommit`: la reserva queda confirmada antes de llamar al proveedor. Si la base
+sigue fallando después de los reintentos → 503 (fail closed); si ocurre en el cierre, la reserva
+queda retenida en `reserved`.
+
+## Reintentos
+
+`app/retry.py` porta la referencia de `scripts/flujo.py` y la tabla del contrato
+(`docs/modelo-datos.md`, «Errores que el gateway reintenta»):
+
+| Clase | Errores | Qué se hace |
+|---|---|---|
+| transitorio | `40001`, `40P01`, `57014` | repetir: la sentencia no se aplicó |
+| ambiguo | `XX000`, clase `08`, `57P01`–`57P03`, conexión cerrada sin SQLSTATE | repetir con la regla del error ambiguo |
+| conexión | sin conexión libre o no se pudo conectar | repetir con otra conexión |
+| otro | `22xxx`, `23xxx`, `42xxx`… | no se reintenta: error de programación (500) |
+
+Cada paso (autenticación, precio, reserva, cierre, liberación) se reintenta como **unidad
+completa** con una conexión nueva, esperando de 50 ms a 1 s con jitter, hasta `DB_RETRY_DEADLINE`
+segundos (30). Agotado el plazo: 503 `database_unavailable` con `Retry-After: 2`. Cada sentencia
+tiene un máximo de `DB_STATEMENT_TIMEOUT_MS` (10 s), que también se reintenta.
+
+Reintentar nunca cobra dos veces (ADR 0004): tras un error ambiguo, la reserva consulta la petición
+(`find_request.sql`) antes de repetirse y un `23505` significa que ya se había confirmado; un cierre
+o una liberación repetidos encuentran el log fuera de `reserved` y no tocan nada.
 
 `tests/test_v1.py` incluye una prueba con el **SDK real de OpenAI** sobre el `TestClient` (ambos usan
 `httpx2`), así la compatibilidad se comprueba en cada PR sin red.

@@ -11,6 +11,7 @@ import asyncio
 import os
 import secrets
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -20,6 +21,8 @@ from fastapi.testclient import TestClient
 
 from app.auth import hash_api_key
 from app.config import get_settings
+from app.db import create_pool
+from app.ledger import Ledger, Reservation
 from app.main import app
 from app.providers import MockProvider
 from app.v1 import get_providers
@@ -167,3 +170,90 @@ def test_mes_sin_abrir_se_abre_y_reserva(base):
     response = post(base)
     assert response.status_code == 200, response.text
     assert base.spent() > 0
+
+
+# --- Idempotencia (#13): repetir un paso, como hace un reintento, nunca cobra dos veces ---------
+
+
+def run_with_ledger(steps):
+    """Ejecuta `steps(ledger)` con un Ledger y un pool reales sobre la base de prueba."""
+
+    async def main():
+        pool = create_pool(get_settings())
+        await pool.open(wait=True, timeout=10)
+        try:
+            return await steps(Ledger(pool, deadline=5))
+        finally:
+            await pool.close()
+
+    return asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+
+def reservation(base: Base, estimated: str = "0.005") -> Reservation:
+    return Reservation(
+        request_id=uuid.uuid4(),
+        team_id=base.team_id,
+        period=datetime.now(UTC).date().replace(day=1),
+        model_alias="mock",
+        estimated_cost=Decimal(estimated),
+    )
+
+
+def settle_kwargs() -> dict:
+    return dict(
+        provider="mock",
+        model="mock-1",
+        prompt_tokens=5,
+        completion_tokens=50,
+        cost=Decimal("0.000505"),
+        attempts=1,
+        latency_ms=200,
+        messages=[{"role": "user", "content": "Hola"}],
+        response="simulada",
+    )
+
+
+def test_reservar_dos_veces_cobra_una(base):
+    antes = base.spent()
+    r = reservation(base)
+
+    async def steps(ledger):
+        return await ledger.reserve(r, 1), await ledger.reserve(r, 1)
+
+    assert run_with_ledger(steps) == (True, True)  # el segundo choca con 23505 y se resuelve
+    assert base.spent() - antes == Decimal("0.005")
+
+
+def test_cerrar_dos_veces_no_duplica_filas(base):
+    antes = base.spent()
+    r = reservation(base)
+
+    async def steps(ledger):
+        await ledger.reserve(r, 1)
+        await ledger.settle(r, **settle_kwargs())
+        await ledger.settle(r, **settle_kwargs())  # 0 filas en settle.sql: ya estaba cerrada
+
+    run_with_ledger(steps)
+    assert base.one(
+        "SELECT count(*), min(status) FROM request_logs WHERE request_id = %s", r.request_id
+    ) == (1, "success")
+    assert base.one(
+        "SELECT count(*) FROM request_payloads WHERE request_id = %s", r.request_id
+    ) == (1,)
+    assert base.spent() - antes == Decimal("0.000505")  # ajustado una sola vez
+
+
+def test_liberar_dos_veces_descuenta_una(base):
+    antes = base.spent()
+    r = reservation(base)
+
+    async def steps(ledger):
+        await ledger.reserve(r, 1)
+        await ledger.release(r, attempts=1, latency_ms=5, error="simulado")
+        await ledger.release(r, attempts=1, latency_ms=5, error="simulado")
+
+    run_with_ledger(steps)
+    assert base.spent() == antes
+    assert base.one("SELECT status FROM request_logs WHERE request_id = %s", r.request_id) == (
+        "provider_error",
+    )
