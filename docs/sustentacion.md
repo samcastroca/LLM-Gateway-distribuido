@@ -28,6 +28,8 @@ proyecto, cada vez que una revisión de PR deja una duda.
 - ¿Por qué `budget` vive en `team_usage` y no solo en `teams`?
 - ¿Por qué `request_logs` no tiene clave foránea a `teams`?
 - ¿Por qué el dinero lleva 12 decimales y los precios van por millón de tokens?
+- ¿Por qué basta SHA-256 sin sal para las API keys, si para contraseñas se usa bcrypt?
+- ¿Qué pasa si un precio cambia entre la reserva y el cierre de una petición?
 
 ## Registro de ensayos
 

@@ -45,7 +45,7 @@ registrados, y #19 puede comparar con `=`. El gateway calcula con `decimal.Decim
 |---|---|---|---|---|
 | `key_hash` | `TEXT` | no | | SHA-256 de la clave completa, 64 caracteres hexadecimales en minúscula |
 | `team_id` | `UUID` | no | | equipo dueño de la clave |
-| `key_prefix` | `TEXT` | no | | primeros caracteres de la clave (no secretos), para reconocerla al revocar; el formato lo fija #8 |
+| `key_prefix` | `TEXT` | no | | primeros 14 caracteres de la clave (`sk-gw-` y 8 aleatorios, no secretos), para reconocerla al revocar |
 | `status` | `TEXT` | no | `'active'` | `active` o `revoked` |
 | `created_at` | `TIMESTAMPTZ` | no | `now()` | |
 | `revoked_at` | `TIMESTAMPTZ` | sí | | momento de la revocación |
@@ -55,6 +55,8 @@ registrados, y #19 puede comparar con `=`. El gateway calcula con `decimal.Decim
 - `CHECK (key_hash ~ '^[0-9a-f]{64}$')`, `CHECK (status IN ('active','revoked'))`,
   `CHECK ((status = 'revoked') = (revoked_at IS NOT NULL))`.
 - La clave en texto plano nunca llega a la base.
+- Formato de la clave: `sk-gw-` seguido de 43 caracteres base64url, 256 bits de `secrets` (49 en
+  total). La crea y la revoca `scripts/generar_api_key.py` (#8).
 
 ### `team_usage` — tabla crítica
 
@@ -87,7 +89,11 @@ registrados, y #19 puede comparar con `=`. El gateway calcula con `decimal.Decim
 - PK `((provider, model) HASH)`: el gateway busca el precio del modelo que respondió con una
   lectura puntual.
 - `CHECK (input_usd_per_mtok >= 0)`, `CHECK (output_usd_per_mtok >= 0)`. Ollama (local) va a `0`.
-- Las filas concretas las fija #8, de acuerdo con las cadenas de alias de #16.
+- Las filas están en `db/seed.sql` (#8): `mock-1`, `llama3.2:1b` (Ollama) y
+  `gemini-3.5-flash-lite`. Las cadenas de alias del gateway (#16) usan exactamente esos nombres.
+- Un precio se cambia **sin tráfico**. Una petición reservada con el precio viejo cierra con el
+  nuevo; si el precio sube entre la reserva y el cierre, el costo real puede superar lo reservado
+  y romper la cota superior del contrato de API.
 
 ### `request_logs` — metadatos de cada petición
 
@@ -387,5 +393,6 @@ Al final de una prueba sin reservas abiertas, la primera igualdad se reduce a la
 | La reserva inserta el log en `reserved` en la misma sentencia | Hace seguros los reintentos tras un commit ambiguo y deja visible toda reserva no cerrada. [ADR 0004](adr/0004-reserva-con-registro.md). |
 | `request_logs` y `request_payloads` sin claves foráneas | En PostgreSQL y YSQL, cada `INSERT` con FK bloquea (`FOR KEY SHARE`) la fila referida. Todas las peticiones de un equipo tomarían ese bloqueo sobre la misma fila de `teams`, y cada transacción de reserva y de cierre sumaría otro tablet. Los equipos no se borran (no hay interfaz de administración), el `team_id` sale de `api_keys`, que sí tiene FK, y #19 verifica la correspondencia logs ↔ payloads. |
 | La partición por mes de `request_logs` queda **fuera** (opcional en el informe §6) | En YSQL, como en PostgreSQL, la PK de una tabla particionada debe incluir la columna de partición, y cada búsqueda por `request_id` sin el mes recorrería todas las particiones. Su ventaja, borrar meses viejos de un golpe, no se nota en una demo que dura horas. La fragmentación por hash ya reparte la carga. Si se agregara, sería `PARTITION BY LIST (period)` con PK `(request_id HASH, period)`. |
+| API keys con SHA-256 sin sal, no con bcrypt o Argon2 | La sal y los hash lentos protegen contraseñas elegidas por personas, que se adivinan probando diccionarios. Una clave con 256 bits aleatorios no se puede adivinar ni probando. Además, el hash debe ser determinista para buscar la clave por PK en una lectura puntual; con sal habría que recorrer la tabla. |
 | Estados `reserved`, `success`, `provider_error`, `rejected_budget` | Son los tres resultados que exige el contrato de API, más el estado transitorio de la reserva. |
 | `SPLIT INTO n TABLETS` explícito en todas las tablas: 6 en las de logs, 3 en el resto | El clúster crea 1 tablet por tabla si no se indica, y la fragmentación horizontal no existiría a este volumen. Múltiplos de 3 para que los líderes queden parejos entre los nodos ([Distribución](#distribución-tablets-e-índices)). |

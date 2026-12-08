@@ -60,6 +60,10 @@ Se agregan aquí cuando el issue que los crea se fusiona.
   estadísticas en <http://localhost:8404>. Tras cambiar `haproxy.cfg`: `docker compose restart haproxy`.
 - Esquema (idempotente): `docker exec yb-node-1 bin/ysqlsh -h yb-node-1 -v ON_ERROR_STOP=1 -f
   db/schema.sql` (en desarrollo, `yb-dev` en los dos lugares). `db/` está montada en cada nodo.
+- Datos de prueba (idempotente, después del esquema): lo mismo con `-f db/seed.sql`.
+- API keys: `uv run --directory scripts generar_api_key.py crear <equipo>` (también `listar` y
+  `revocar <prefijo>`); `--port 5434` para `yb-dev`. Tests con la base:
+  `YSQL_PRUEBAS_PORT=15433 uv run pytest` dentro de `scripts/`.
 - Gateway en desarrollo: con `DB_HOST=yb-dev` en `.env`,
   `docker compose --profile dev up -d --build --wait yb-dev gateway` y `curl localhost:8080/health`.
   Se ejecuta en Docker, no con `uvicorn` en Windows (psycopg asíncrono no soporta su event loop).

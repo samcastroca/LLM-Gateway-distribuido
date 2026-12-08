@@ -79,7 +79,7 @@ Objeto `chat.completion` de OpenAI. `id` es `chatcmpl-` seguido del `X-Request-I
   "id": "chatcmpl-3f2b8c1e-9a4d-4e7b-8c55-1d2e3f4a5b6c",
   "object": "chat.completion",
   "created": 1796688000,
-  "model": "gemini-flash-real",
+  "model": "gemini-3.5-flash-lite",
   "choices": [
     {
       "index": 0,
@@ -91,8 +91,8 @@ Objeto `chat.completion` de OpenAI. `id` es `chatcmpl-` seguido del `X-Request-I
 }
 ```
 
-`finish_reason` es `stop` o `length` (se alcanzó el límite de salida). Los nombres de modelo reales
-de los ejemplos son ilustrativos; los definitivos salen de #8 y #16.
+`finish_reason` es `stop` o `length` (se alcanzó el límite de salida). Los modelos reales y sus
+precios están en `db/seed.sql` (#8); las cadenas de cada alias, en la configuración del gateway (#16).
 
 ## Regla de costo
 

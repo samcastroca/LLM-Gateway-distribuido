@@ -1,0 +1,24 @@
+[project]
+name = "scripts"
+version = "0.1.0"
+description = "Scripts de operación del LLM Gateway: API keys (#8), fallos de nodos (#18), integridad (#19)"
+requires-python = ">=3.13"
+dependencies = [
+    "psycopg[binary]>=3.3.9",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
