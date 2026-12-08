@@ -30,8 +30,14 @@ flowchart TD
     D[Dashboard<br/>Streamlit] --> H
 ```
 
-Detalle en [`docs/arquitectura.md`](docs/arquitectura.md), modelo de datos en
-[`docs/modelo-datos.md`](docs/modelo-datos.md) y API en [`docs/contrato-api.md`](docs/contrato-api.md).
+Detalle en [`docs/arquitectura.md`](docs/arquitectura.md):
+- [flujo de una petición](docs/arquitectura.md#flujo-de-una-petición), con el SQL de cada paso;
+- [qué pasa ante cada falla](docs/arquitectura.md#comportamiento-ante-fallos);
+- [cómo se distribuyen los datos](docs/arquitectura.md#distribución-de-los-datos): fragmentación
+  horizontal, replicación y fragmentación vertical, con evidencia del clúster.
+
+El modelo de datos está en [`docs/modelo-datos.md`](docs/modelo-datos.md) y la API, en
+[`docs/contrato-api.md`](docs/contrato-api.md).
 
 ## Cómo levantarlo
 

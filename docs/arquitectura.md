@@ -1,9 +1,29 @@
 # Arquitectura
 
-> Documento vivo. Lo amplía el issue #21 con los diagramas de flujo y distribución de datos;
-> cualquier PR que cambie un componente o el flujo lo actualiza.
+> Documento vivo: cualquier PR que cambie un componente o el flujo lo actualiza. Cada afirmación
+> sobre la distribución trae la salida real del clúster que la respalda y el comando para repetirla.
+> Las tablas y sentencias están en [`modelo-datos.md`](modelo-datos.md); las mediciones de fallos,
+> en [`pruebas.md`](pruebas.md).
 
 ## Componentes
+
+```mermaid
+flowchart LR
+    Apps["Aplicaciones cliente<br/>una API key por equipo"] -->|"HTTP :8080"| NG["Nginx<br/>round robin"]
+    NG --> G1["gateway-1"]
+    NG --> G2["gateway-2"]
+    G1 --> P["Proveedores<br/>Ollama, Gemini, mock"]
+    G2 --> P
+    G1 -->|"YSQL"| HA["HAProxy<br/>leastconn y chequeo pgsql"]
+    G2 -->|"YSQL"| HA
+    D["Dashboard<br/>Streamlit"] -->|"YSQL"| HA
+    HA --> N1[("yb-node-1")]
+    HA --> N2[("yb-node-2")]
+    HA --> N3[("yb-node-3")]
+    N1 -.-|"Raft, RF3"| N2
+    N2 -.-|"Raft, RF3"| N3
+    N1 -.-|"Raft, RF3"| N3
+```
 
 | Componente | Función | Responsable |
 |---|---|---|
@@ -15,31 +35,59 @@
 | Proveedores | Ollama (local), Gemini (nube, endpoint compatible con OpenAI), mock (carga). | Sam |
 | Dashboard | Streamlit: gasto por equipo, peticiones, latencia y estado del clúster. | Sam (consultas: Luis) |
 
+Los gateways no guardan estado: presupuesto, consumo y claves viven solo en la base, así que cualquier
+instancia atiende cualquier petición, y las dos reservan sobre la misma fila del equipo.
+
 ## Flujo de una petición
+
+Cada flecha hacia la base es un archivo de [`db/queries/`](../db/queries/), que el gateway ejecuta
+tal cual. Ante un fallo de la base, cada paso se reintenta completo hasta 30 s y después responde
+503 (*fail closed*): es seguro porque cada escritura es idempotente por `request_id`
+([ADR 0004](adr/0004-reserva-con-registro.md)).
 
 ```mermaid
 sequenceDiagram
+    autonumber
     participant App
-    participant Nginx
+    participant NG as Nginx
     participant GW as Gateway
-    participant DB as YugabyteDB (vía HAProxy)
+    participant DB as YugabyteDB vía HAProxy
     participant LLM as Proveedor
-    App->>Nginx: POST /v1/chat/completions (Bearer key)
-    Nginx->>GW: a cualquier instancia
-    GW->>DB: buscar sha256(key) en api_keys
-    GW->>DB: reserva en una sentencia: UPDATE team_usage ... WHERE spent + est <= budget, y log en reserved
+    App->>NG: POST /v1/chat/completions con Bearer sk-gw-...
+    NG->>GW: a gateway-1 o gateway-2
+    GW->>DB: authenticate.sql, busca sha256(clave) en api_keys
+    DB-->>GW: team_id, o 0 filas y 401
+    GW->>DB: model_price.sql, el precio para estimar y para cobrar
+    GW->>DB: reserve.sql, UPDATE team_usage SET spent = spent + est WHERE spent + est ≤ budget, e INSERT del log en reserved, en UNA sentencia
     alt 0 filas
-        GW->>DB: log rejected_budget
-        GW-->>App: 429 presupuesto insuficiente
+        GW->>DB: open_period.sql y reserve.sql otra vez, por si el mes no estaba abierto
+        opt sigue en 0 filas
+            GW->>DB: reject.sql, log en rejected_budget
+            GW-->>App: 429 budget_exceeded
+        end
     end
-    GW->>LLM: petición (si falla, siguiente proveedor)
-    alt todos fallan
-        GW->>DB: liberar: log provider_error y spent menos lo estimado
-        GW-->>App: 502
+    GW->>LLM: chat, siempre con max_tokens, la cota del costo
+    alt el proveedor falla
+        GW->>DB: release.sql, log en provider_error y spent menos est, en una sentencia
+        GW-->>App: 502 all_providers_failed
     end
-    GW->>DB: transacción de cierre: log success, ajuste de spent, INSERT request_payloads
-    GW-->>App: respuesta formato OpenAI
+    GW->>DB: BEGIN, settle.sql con log en success y spent menos est más costo, settle_payload.sql con los textos, COMMIT
+    GW-->>App: 200 en formato OpenAI, con X-Request-Id
 ```
+
+| Paso | Archivo | Tablas | Efecto en `spent` | Por qué así |
+|---|---|---|---|---|
+| Autenticación | `authenticate.sql` | `api_keys` | — | solo se guarda el SHA-256 de la clave |
+| Precio | `model_price.sql` | `model_prices` | — | el mismo precio estima la reserva y calcula el costo real |
+| Reserva | `reserve.sql` | `team_usage`, `request_logs` | `+ estimado` | verificar y descontar en una sentencia condicional: dos instancias nunca aprueban juntas más que el presupuesto. El log queda en `reserved` en la misma sentencia, así un reintento nunca cobra dos veces |
+| Abrir el mes | `open_period.sql` | `team_usage` | — | la fila del mes se crea la primera vez que se necesita |
+| Rechazo | `reject.sql` | `request_logs` | — | el 429 también queda registrado |
+| Cierre | `settle.sql` + `settle_payload.sql`, en una transacción | `request_logs`, `team_usage`, `request_payloads` | `− estimado + real` | el log, el ajuste y los textos se confirman juntos o no se confirma nada |
+| Liberación | `release.sql` | `request_logs`, `team_usage` | `− estimado` | si falla el proveedor, la reserva se devuelve y el log queda en `provider_error` |
+
+La estimación es una cota superior: cuenta la entrada en bytes UTF-8, que nunca son menos que
+los tokens, y el gateway reenvía siempre el límite de salida. Por eso el costo real nunca supera
+lo reservado, y `spent` nunca pasa el presupuesto, ni siquiera por un momento.
 
 ## Comportamiento ante fallos
 
@@ -53,10 +101,223 @@ sequenceDiagram
 
 ## Distribución de los datos
 
-| Esquema | Dónde | Cómo |
-|---|---|---|
-| Fragmentación horizontal | todas las tablas, en especial `request_logs` | tablets por hash de la PK; los logs por `request_id`, no por equipo |
-| Replicación (espejo) | todo el clúster | RF3 con 3 nodos: cada nodo tiene copia completa; líderes repartidos |
-| Fragmentación vertical | `request_logs` / `request_payloads` | metadatos ligeros separados de los textos del prompt y la respuesta |
+El proyecto aplica los tres esquemas de distribución del curso (informe §6):
 
-El detalle de tablas y sentencias está en [`modelo-datos.md`](modelo-datos.md).
+| Esquema | Dónde | Cómo | Evidencia |
+|---|---|---|---|
+| Fragmentación horizontal | todas las tablas, en especial `request_logs` | cada tabla se divide en tablets por el hash de su PK; los registros, por `request_id` y no por equipo | [abajo](#fragmentación-horizontal) |
+| Replicación en espejo | todo el clúster | RF3 con 3 nodos: cada nodo tiene una copia de cada tablet, y cada tablet tiene un líder | [abajo](#replicación-en-espejo) |
+| Fragmentación vertical | `request_logs` y `request_payloads` | los metadatos de cada petición, separados de los textos del prompt y la respuesta | [abajo](#fragmentación-vertical) |
+
+La partición por mes de `request_logs`, opcional en el informe, quedó fuera. El porqué está en las
+[decisiones del modelo de datos](modelo-datos.md#decisiones).
+
+### Fragmentación horizontal
+
+`request_logs` y `request_payloads` tienen 6 tablets cada una, dos líderes por nodo. Cada fila va al
+tablet cuyo rango contiene `yb_hash_code(request_id)`. Como el `request_id` es aleatorio, las
+peticiones de un mismo equipo se reparten entre todos los tablets y nodos: un equipo con mucho
+tráfico no carga un solo nodo.
+
+```mermaid
+flowchart LR
+    R["fila nueva<br/>request_id"] -->|"yb_hash_code"| H{"rango de hash<br/>0 a 65535"}
+    H -->|"0 a 10921"| T1["tablet 1"]
+    H -->|"10922 a 21844"| T2["tablet 2"]
+    H -->|"21845 a 32767"| T3["tablet 3"]
+    H -->|"32768 a 43689"| T4["tablet 4"]
+    H -->|"43690 a 54612"| T5["tablet 5"]
+    H -->|"54613 a 65535"| T6["tablet 6"]
+    T1 ==>|"líder"| N2["yb-node-2"]
+    T2 ==>|"líder"| N1["yb-node-1"]
+    T3 ==>|"líder"| N3["yb-node-3"]
+    T4 ==>|"líder"| N1
+    T5 ==>|"líder"| N2
+    T6 ==>|"líder"| N3
+```
+
+Evidencia: las 2480 peticiones de una corrida de `prueba_concurrencia.py` (6 equipos, 30 s) cayeron
+entre el 15.3 % y el 17.8 % en cada tablet, cuando lo ideal es el 16.7 %:
+
+```text
+$ uv run --directory scripts prueba_concurrencia.py --conexiones 6 ciclo --equipos 6 --duracion 30
+request_logs por tablet (2480 filas):  406 (16.4 %)  404 (16.3 %)  441 (17.8 %)  379 (15.3 %)  426 (17.2 %)  424 (17.1 %)
+```
+
+Líder y réplicas de cada tablet. Es [`db/queries/dashboard/tablets.sql`](../db/queries/dashboard/tablets.sql), filtrado a las dos tablas:
+
+```text
+      tabla       | desde | hasta |   lider   |            replicas
+------------------+-------+-------+-----------+---------------------------------
+ request_logs     |     0 | 10922 | yb-node-2 | yb-node-1, yb-node-2, yb-node-3
+ request_logs     | 10922 | 21845 | yb-node-1 | yb-node-1, yb-node-2, yb-node-3
+ request_logs     | 21845 | 32768 | yb-node-3 | yb-node-1, yb-node-2, yb-node-3
+ request_logs     | 32768 | 43690 | yb-node-1 | yb-node-1, yb-node-2, yb-node-3
+ request_logs     | 43690 | 54613 | yb-node-2 | yb-node-1, yb-node-2, yb-node-3
+ request_logs     | 54613 | 65536 | yb-node-3 | yb-node-1, yb-node-2, yb-node-3
+ request_payloads |     0 | 10922 | yb-node-3 | yb-node-1, yb-node-2, yb-node-3
+ request_payloads | 10922 | 21845 | yb-node-3 | yb-node-1, yb-node-2, yb-node-3
+ request_payloads | 21845 | 32768 | yb-node-2 | yb-node-1, yb-node-2, yb-node-3
+ request_payloads | 32768 | 43690 | yb-node-1 | yb-node-1, yb-node-2, yb-node-3
+ request_payloads | 43690 | 54613 | yb-node-2 | yb-node-1, yb-node-2, yb-node-3
+ request_payloads | 54613 | 65536 | yb-node-1 | yb-node-1, yb-node-2, yb-node-3
+
+   nodo    | lideres de request_logs
+-----------+-------------------------
+ yb-node-1 |       2
+ yb-node-2 |       2
+ yb-node-3 |       2
+```
+
+El master reparte los líderes y puede moverlos, así que cada tabla y cada corrida los tienen en
+nodos distintos. Lo que se mantiene es el reparto: dos líderes por nodo en las tablas de 6 tablets
+y uno en las de 3. Las tablas chicas (`teams`, `api_keys`, `team_usage`, `model_prices`) tienen
+3 tablets: uno por nodo.
+
+### Replicación en espejo
+
+Cada tablet es un grupo Raft de 3 réplicas, una por nodo. El líder recibe las escrituras y las
+confirma cuando las tiene 2 de las 3 réplicas: con un nodo apagado sigue habiendo mayoría, así que
+no se pierde nada ni se dejan de aceptar escrituras.
+
+```mermaid
+sequenceDiagram
+    participant GW as Gateway
+    participant L as líder del tablet en yb-node-2
+    participant F1 as réplica en yb-node-1
+    participant F3 as réplica en yb-node-3
+    GW->>L: escritura, por ejemplo reserve.sql
+    par en paralelo
+        L->>F1: entrada del log Raft
+    and
+        L->>F3: entrada del log Raft
+    end
+    F1-->>L: ok
+    Note over L,F1: 2 de 3 réplicas es mayoría: la escritura queda confirmada
+    L-->>GW: confirmada
+    F3-->>L: ok, llega después y no hace falta esperarla
+```
+
+Evidencia: la configuración del clúster pide 3 réplicas, al menos una en cada zona (un nodo por
+zona), y el master confirma que los tres nodos tienen las mismas tablets:
+
+```text
+$ docker exec yb-node-1 bin/yb-admin -master_addresses yb-node-1:7100,yb-node-2:7100,yb-node-3:7100 get_universe_config
+"replicationInfo": {"liveReplicas": {"numReplicas": 3, "placementBlocks": [
+    {"cloudInfo": {"placementZone": "zone3"}, "minNumReplicas": 1},
+    {"cloudInfo": {"placementZone": "zone1"}, "minNumReplicas": 1},
+    {"cloudInfo": {"placementZone": "zone2"}, "minNumReplicas": 1}]}}
+
+$ curl localhost:7000/api/v1/tablet-servers   (resumido)
+yb-node-1 ALIVE tablets de usuario 78 líderes 24
+yb-node-2 ALIVE tablets de usuario 78 líderes 27
+yb-node-3 ALIVE tablets de usuario 78 líderes 27
+```
+
+### Fragmentación vertical
+
+Los metadatos de cada petición viven en `request_logs`; los textos, en `request_payloads`, con el
+mismo `request_id` como clave y su propia fragmentación por hash. El payload solo existe para las
+peticiones `success` y se escribe en la misma transacción del cierre.
+
+```mermaid
+erDiagram
+    request_logs ||--o| request_payloads : "mismo request_id"
+    request_logs {
+        uuid request_id PK "HASH, 6 tablets"
+        uuid team_id
+        date period
+        text model_alias
+        text status
+        text provider
+        text model
+        int prompt_tokens
+        int completion_tokens
+        numeric estimated_cost
+        numeric cost
+        smallint attempts
+        int latency_ms
+        text error
+        timestamptz created_at
+    }
+    request_payloads {
+        uuid request_id PK "HASH, 6 tablets"
+        jsonb messages
+        text response
+    }
+```
+
+Qué gana:
+
+- **El dashboard nunca lee los textos.** Sus series de tiempo se resuelven con un *Index Only Scan*
+  del índice de fechas de `request_logs`, sin tocar ni esa tabla ni `request_payloads`
+  ([medido en #15](modelo-datos.md#consultas-del-dashboard-15)). Un test comprueba que ninguna
+  consulta del dashboard nombra `request_payloads`.
+- **Los textos se pueden restringir o borrar** antes que los datos de costo, sin tocar la
+  contabilidad.
+- **Las filas de metadatos se mantienen chicas.** Con el mock, cuyos textos son cortos, una fila
+  de `request_logs` mide 136 bytes y una de `request_payloads`, 179. Con un modelo real, la
+  respuesta pasa a ser de miles de bytes, mientras los metadatos siguen igual:
+
+```text
+      tabla       | filas | bytes_por_fila
+------------------+-------+----------------
+ request_logs     |  2480 |            136
+ request_payloads |  2242 |            179
+```
+
+### Al caer y volver un nodo
+
+Con `yb-node-2` apagado, cada tablet conserva 2 de sus 3 réplicas, que siguen siendo mayoría, así
+que no se pierde ningún dato. Raft elige un líder nuevo, entre las réplicas que quedan, para cada
+tablet que lideraba el nodo caído. Al encenderlo, el nodo se pone al día y el master le devuelve
+líderes.
+
+```mermaid
+flowchart LR
+    subgraph A["1. Antes: dos líderes por nodo"]
+        a1["yb-node-1: tablets 2 y 5"]
+        a2["yb-node-2: tablets 1 y 3"]
+        a3["yb-node-3: tablets 4 y 6"]
+    end
+    subgraph B["2. yb-node-2 apagado"]
+        b1["yb-node-1: tablets 1, 2 y 5"]
+        b2["yb-node-2: apagado"]
+        b3["yb-node-3: tablets 3, 4 y 6"]
+    end
+    subgraph C["3. yb-node-2 encendido"]
+        c1["yb-node-1: tablets 2 y 5"]
+        c2["yb-node-2: tablets 1 y 3"]
+        c3["yb-node-3: tablets 4 y 6"]
+    end
+    A -->|"docker stop: Raft elige líderes nuevos en segundos"| B
+    B -->|"docker start: se pone al día y recupera sus líderes"| C
+```
+
+Evidencia: el líder de cada tablet de `request_logs`, del 1 al 6, leído con
+[`tablets.sql`](../db/queries/dashboard/tablets.sql) mientras se apagaba y encendía el nodo (#15):
+
+```text
+líderes de request_logs antes:              ['yb-node-2', 'yb-node-1', 'yb-node-2', 'yb-node-3', 'yb-node-1', 'yb-node-3']
+líderes de request_logs con el nodo apagado: ['yb-node-1', 'yb-node-1', 'yb-node-3', 'yb-node-3', 'yb-node-1', 'yb-node-3']
+líderes de request_logs después:            ['yb-node-2', 'yb-node-1', 'yb-node-2', 'yb-node-3', 'yb-node-1', 'yb-node-3']
+```
+
+Los tiempos los mide [`scripts/prueba_fallos.py`](../scripts/README.md#fallos-de-nodos-prueba_fallospy-18) (#18):
+
+| Medida | Segundos |
+|---|---|
+| HAProxy marca DOWN el nodo apagado | 3.5 |
+| Pausa de las escrituras: hasta que se mueven los líderes de los tablets de transacciones | 15 a 18 |
+| HAProxy lo marca UP de nuevo, desde el `docker start` | 4.5 |
+| Sincronizado: sin tablets sub-replicadas, las mismas tablets en los tres nodos, con líderes | 5 a 6 |
+
+Si al nodo le faltan réplicas cuando vuelve, el master se las copia enteras (*remote bootstrap*).
+Lo vimos después de apagar dos nodos: 2 tablets tardaron unos 3 minutos. Por eso la prueba de
+fallos no da el clúster por sincronizado solo porque el master lo diga: exige que los tres nodos
+tengan las mismas tablets.
+
+Con dos nodos apagados ya no hay mayoría: no hay escrituras, y el gateway responde 503 sin cobrar
+ni registrar ([medido en #18](pruebas.md#fallos-de-nodos-18)).
+
+<!-- Métricas de carga (latencia antes, durante y después de la falla): se agregan con #20. -->
