@@ -58,6 +58,7 @@ pasa al siguiente de la cadena (#16).
 | `max_tokens` | entero > 0 | Nombre antiguo del anterior; se acepta por compatibilidad. |
 | `temperature`, `top_p` | número | Se reenvían al proveedor. |
 | `stop` | string o array | Se reenvía al proveedor. |
+| `response_format` | objeto | Salida en JSON (#60). `{"type": "text"}` (por defecto), `{"type": "json_object"}` o `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`. Se reenvía a Ollama y Gemini; el mock responde un JSON mínimo que cumple el esquema. Cualquier otra forma → 400 `invalid_request` con `param` que empieza por `response_format`. |
 | `stream` | booleano | `true` → 400 `stream_not_supported`. `false` o ausente: normal. |
 | `n` | entero | Mayor que 1 → 400 `unsupported_parameter`. |
 | `tools`, `tool_choice`, `functions`, `function_call` | — | Presentes → 400 `unsupported_parameter`. |
@@ -67,6 +68,10 @@ pasa al siguiente de la cadena (#16).
   al proveedor, aunque el cliente no lo haya mandado.
 - `content` que no sea string (imágenes, partes múltiples) → 400 `invalid_request`.
 - Los campos que no aparecen en la tabla se ignoran (el SDK de OpenAI envía campos adicionales).
+- **Salida en JSON:** con `json_schema`, Ollama y Gemini restringen la generación al esquema; es lo
+  que usan `client.chat.completions.parse(response_format=Modelo)` del SDK y
+  `with_structured_output(Modelo)` de LangChain. El límite de salida sigue aplicando: un JSON cortado
+  por `max_tokens` llega con `finish_reason: "length"` y no se puede parsear.
 
 ```json
 {

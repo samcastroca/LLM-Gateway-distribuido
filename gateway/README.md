@@ -67,6 +67,10 @@ de FastAPI) → `stream`, `n` y `tools` (400) → límite de salida (400 `max_to
 (404). El límite efectivo (`max_completion_tokens` → `max_tokens` → `DEFAULT_MAX_TOKENS`) se envía
 siempre al proveedor.
 
+`response_format` (`json_object` o `json_schema`, #60) se valida en el esquema y se reenvía a Ollama y
+Gemini. El mock responde un JSON mínimo que cumple el esquema (`app/providers/json_ejemplo.py`), así
+las pruebas y la demo cubren la salida estructurada sin un modelo real.
+
 ## Presupuesto y registro
 
 Pasos 2–4 del flujo (`docs/modelo-datos.md`), con las sentencias de `db/queries/` tal cual:

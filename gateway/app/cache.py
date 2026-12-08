@@ -32,9 +32,10 @@ def cache_key(
     temperature: float | None,
     top_p: float | None,
     stop: str | list[str] | None,
+    response_format: dict | None = None,
 ) -> str:
-    """SHA-256 de todo lo que cambia la respuesta. Incluye el equipo: un equipo nunca recibe una
-    respuesta generada para otro."""
+    """SHA-256 de todo lo que cambia la respuesta, incluido el formato de salida (#60). Incluye
+    el equipo: un equipo nunca recibe una respuesta generada para otro."""
     canonical = json.dumps(
         {
             "team_id": str(team_id),
@@ -44,6 +45,7 @@ def cache_key(
             "temperature": temperature,
             "top_p": top_p,
             "stop": stop,
+            "response_format": response_format,
         },
         sort_keys=True,
         ensure_ascii=False,

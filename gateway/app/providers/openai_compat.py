@@ -40,7 +40,7 @@ class OpenAICompatibleProvider:
             # Siempre: así el costo real nunca supera lo reservado (regla de costo del contrato).
             "max_tokens": request.max_tokens,
         }
-        for field in ("temperature", "top_p", "stop"):
+        for field in ("temperature", "top_p", "stop", "response_format"):
             if (value := getattr(request, field)) is not None:
                 body[field] = value
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
