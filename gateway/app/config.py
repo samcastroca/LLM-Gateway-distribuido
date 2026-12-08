@@ -16,8 +16,9 @@ class Settings(BaseSettings):
     # /health responde 503 en este tiempo en lugar de quedarse colgado.
     db_connect_timeout: float = 2.0
     # Plazo total de reintentos de cada paso ante fallos de la base. Al apagar un nodo las
-    # escrituras se detienen ~15 s (medido en #11); con menos, la demo vería 503.
-    db_retry_deadline: float = Field(30.0, gt=0)
+    # escrituras se detienen de 11 a ~30 s, más lo que tarda en fallar una sentencia colgada
+    # (db_statement_timeout_ms): 60 s deja margen sobre el peor caso medido (#49).
+    db_retry_deadline: float = Field(60.0, gt=0)
     # Tiempo máximo de cada sentencia; si vence (57014) se reintenta dentro del plazo.
     db_statement_timeout_ms: int = Field(10_000, gt=0)
     gateway_instance: str = "gateway-local"

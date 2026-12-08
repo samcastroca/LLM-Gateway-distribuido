@@ -50,7 +50,9 @@ proyecto, cada vez que una revisión de PR deja una duda.
   200 en el cliente?
 - ¿Qué es una reserva colgada, por qué no es dinero perdido y qué la evita?
 - ¿Cómo sabe la prueba de fallos que un nodo quedó sincronizado, y no solo encendido?
-- Con dos nodos caídos, ¿por qué `/health` responde 503 en 4 s y una petición tarda 30 s?
+- Con dos nodos caídos, ¿por qué `/health` responde 503 en 4 s y una petición tarda ~60 s?
+- ¿Por qué el plazo de reintentos es de 60 s si la pausa de escrituras suele durar 15 s? ¿Qué pasa
+  con una petición si el plazo se agota en el cierre?
 
 ## Registro de ensayos
 

@@ -75,6 +75,48 @@ Corridas hasta ahora, siempre con `yb-node-2` apagado a mitad:
 | la misma prueba, con `--stop-timeout 60` | **682 = 682**; gasto, presupuesto y payloads cuadran. Falla «sin reservas colgadas»: 6 peticiones respondieron 503 en el cierre durante la caída y quedaron en `reserved`, porque el gateway todavía no reintenta (#13) |
 | la misma prueba, con `--stop-timeout 60` y los reintentos de #13 | **TODO OK**: 997 peticiones sin un solo error, 997 `success` = 997 respuestas 200 y ninguna reserva colgada. La más lenta tardó 17.7 s, mientras el gateway reintentaba durante la conmutación |
 
+## Plazo de reintentos (#49)
+
+`DB_RETRY_DEADLINE` es cuánto reintenta el gateway cada paso contra la base antes de responder 503
+(*fail closed*). Debe cubrir la pausa de escrituras al apagar un nodo; si no, una petición cuyo
+cierre cae en la pausa responde 503 y queda en `reserved` (reserva retenida, a la vista, nunca
+sobregasto).
+
+**Medición con 30 s** (`escenario.py --equipo marketing`, 8 usuarios, `yb-node-2` apagado de t=40 a
+t=80, 2026-12-08):
+
+| Corrida | 503 | Pausa sin respuestas | Petición exitosa más lenta | Recuperación | Integridad |
+|---|---|---|---|---|---|
+| 1 | 0 | 12.2 s | 16.5 s | 22.1 s | TODO OK, 3047 = 3047 |
+| 2 | 0 | 15.0 s | 18.8 s | 14.6 s | TODO OK, 2700 = 2700 |
+| 3 | 0 | 11.1 s | 16.5 s | 14.0 s | TODO OK, 3155 = 3155 |
+| 4 | 0 | 14.7 s | 15.8 s | 14.2 s | TODO OK, 3107 = 3107 |
+| 5 | 0 | 14.9 s | 15.8 s | 14.2 s | TODO OK, 3216 = 3216 |
+
+Con las de antes: #18 midió en la base pausas de 15.3 y 17.6 s; #20, 11.0 y 14.5 s. Y en la
+verificación de #17 una pausa llegó a **~30 s**: la exitosa más lenta tardó 31.8 s y 4 de 812
+peticiones dieron 503 en el cierre (quedaron en `reserved` en `soporte`).
+
+**Decisión: 60 s.** Una petición alcanzada por la pausa espera la pausa (típica 11–18 s, peor caso
+medido ~30 s), más lo que tarda en fallar una sentencia colgada en el nodo que se apaga
+(`DB_STATEMENT_TIMEOUT_MS`, 10 s), más la espera entre reintentos (hasta 1 s). 60 s cubre el peor
+caso con margen. Lo que no cambia: sin mayoría, el gateway sigue respondiendo 503, ahora a los 60 s.
+Los timeouts de afuera lo acompañan: el peor caso de una petición es reserva (60 s) + Gemini (30 s) +
+Ollama (60 s) + cierre (60 s) = 210 s, así que `proxy_read_timeout` de Nginx pasa a 240 s y Locust
+espera 240 s.
+
+**Validación con 60 s:**
+
+| Prueba | Resultado |
+|---|---|
+| carga, corrida 1 | 3341 × 200, **0 fallos**, recuperación 14.2 s, integridad TODO OK sin reservas colgadas |
+| carga, corrida 2 | 3012 × 200, **0 fallos**, recuperación 14.3 s, integridad TODO OK sin reservas colgadas |
+| `prueba_fallos.py dos-nodos` | `/health` 503 a los 4.0 s; una petición real **503 a los 59.9 s** (`x-should-retry: true`); `spent` no cambió y la petición no dejó registro; clúster sano 11.2 s después del `docker start` |
+
+Las corridas se hicieron una tras otra con el mismo equipo. Para que la verificación de integridad no
+sume los éxitos de la corrida anterior (su margen por defecto es de 60 s), `escenario.py` le pasa
+ahora la ventana exacta de cada corrida.
+
 ## Fallos de nodos (#18)
 
 [`scripts/prueba_fallos.py`](../scripts/README.md#fallos-de-nodos-prueba_fallospy-18), con el
@@ -97,7 +139,8 @@ La verificación de integridad sobre las sondas dio TODO OK. En otra corrida, la
 
 **Dos nodos:** `yb-node-2` y `yb-node-3` apagados. Sin mayoría:
 - `/health` respondió 503 a los 4.1 s;
-- una petición real respondió 503 a los 29.5 s (el plazo de reintentos de #13), con
+- una petición real respondió 503 a los 29.5 s (el plazo de reintentos de entonces; con 60 s, a los
+  59.9 s: ver [#49](#plazo-de-reintentos-49)), con
   `x-should-retry: true`;
 - al restaurar, `spent` no había cambiado y la petición no dejó registro: **fail closed**.
 

@@ -26,7 +26,9 @@ Qué hace:
    `healthy`.
 4. Calcula la latencia por fase (antes, durante y después del apagado), el tiempo de recuperación y
    el tramo más largo sin respuestas (`analisis.py`).
-5. Corre `scripts/verificar_integridad.py --respuestas` con el CSV de la corrida.
+5. Corre `scripts/verificar_integridad.py --respuestas` con el CSV de la corrida, acotado a la ventana
+   exacta de la corrida (`--desde`/`--hasta`): con el margen por defecto de 60 s, una corrida anterior
+   del mismo equipo hecha poco antes sumaría sus éxitos a los de esta.
 6. Revoca la clave, también si algo falló.
 
 Sale con `0` si no hubo fallos y la integridad dio TODO OK, y con `1` si no.

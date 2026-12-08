@@ -58,7 +58,7 @@ class Equipo(HttpUser):
             json={"model": "mock", "messages": [{"role": "user", "content": "Hola"}]},
             name="chat mock",
             catch_response=True,
-            timeout=120,  # más que el plazo de reintentos del gateway contra la base
+            timeout=240,  # como proxy_read_timeout de Nginx: el peor caso de una petición
         ) as respuesta:
             status = respuesta.status_code or 0  # 0: sin respuesta (error de red)
             registrar(

@@ -132,9 +132,15 @@ def main(argv=None) -> int:
         ),
     }
 
+    # La ventana exacta de esta corrida: con el margen por defecto (60 s), una corrida anterior del
+    # mismo equipo hecha poco antes sumaría sus éxitos a estos.
+    def iso(epoch: float) -> str:
+        return datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%dT%H:%M:%S")
+
     integridad = uv_scripts(
-        "verificar_integridad.py", "--respuestas", str(respuestas_csv), "--equipo", args.equipo
-    )
+        "verificar_integridad.py", "--respuestas", str(respuestas_csv), "--equipo", args.equipo,
+        "--desde", iso(t0 - 1), "--hasta", iso(t0 + fin_s + 1),
+    )  # fmt: skip
     resultado["integridad_ok"] = integridad.returncode == 0
     resultado["integridad"] = integridad.stdout.strip()
 
