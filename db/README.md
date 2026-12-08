@@ -4,7 +4,7 @@ Responsable: @LuisCastillo04. Contrato en [`docs/modelo-datos.md`](../docs/model
 
 - `schema.sql`: tablas, PK, tablets e índices (#7)
 - `seed.sql`: equipos, precios y datos de prueba (#8)
-- `queries/`: reserva, cierre, liberación (#11) y consultas del dashboard (#15)
+- `queries/`: las sentencias del flujo de una petición (#11) y consultas del dashboard (#15)
 
 La carpeta se monta de solo lectura en cada nodo de YugabyteDB (`/home/yugabyte/db`), así los
 archivos se ejecutan con el `ysqlsh` del propio nodo y una ruta relativa. El mismo comando sirve en
@@ -60,6 +60,31 @@ Para agregar un modelo o cambiar un precio, editar `seed.sql` y volver a aplicar
 
 La demo agota el presupuesto de `herramientas-internas`. Para repetirla desde cero:
 `docker compose down -v`, `docker compose up -d --wait`, el esquema, el seed y claves nuevas.
+
+## Sentencias del flujo: `queries/`
+
+Una sentencia por archivo, con el texto idéntico al contrato
+([«Flujo y sentencias»](../docs/modelo-datos.md#flujo-y-sentencias)). Las ejecuta la aplicación,
+con parámetros de psycopg (`%(nombre)s`), no `ysqlsh`.
+
+| Archivo | Paso | Resultado |
+|---|---|---|
+| `authenticate.sql` | 1. autenticación | 0 filas → 401 |
+| `reserve.sql` | 2. reserva atómica | 1 fila → reservada; 0 → `open_period.sql` y repetir una vez |
+| `open_period.sql` | 2b. abrir el mes del equipo | idempotente |
+| `reject.sql` | 2c. rechazo por presupuesto | 429 |
+| `settle.sql` + `settle_payload.sql` | 4a. cierre, **en una transacción** | 200; 0 filas en `settle.sql` → ya estaba cerrada |
+| `release.sql` | 4b. liberación | 502; 0 filas → ya estaba liberada |
+| `find_request.sql` | resolver un error ambiguo | estado de la petición |
+
+La primera línea de las que leen por clave es un *hint* de pg_hint_plan y tiene que quedar primera
+([por qué](../docs/modelo-datos.md#planes-lectura-por-clave-primaria)).
+
+Las pruebas viven en [`scripts/`](../scripts/README.md):
+
+- `prueba_concurrencia.py`: carrera de reservas sin sobregasto, y el flujo completo con un nodo apagado.
+- `explicar_sentencias.py`: el `EXPLAIN (ANALYZE, DIST)` de cada sentencia.
+- `flujo.py`: la implementación de referencia con los reintentos.
 
 ## Qué crea
 
