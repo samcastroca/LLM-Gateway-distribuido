@@ -10,6 +10,7 @@ Contrato en [`docs/contrato-api.md`](../docs/contrato-api.md).
 | `app/config.py` | `Settings`: configuración desde variables de entorno (`.env.example`) |
 | `app/db.py` | pool asíncrono de psycopg y `database_ok()` (`SELECT 1` con tiempo máximo) |
 | `app/main.py` | aplicación FastAPI: lifespan que abre y cierra el pool, `GET /health` |
+| `app/providers/` | interfaz `Provider` y proveedores (por ahora, `MockProvider`) |
 | `tests/` | pytest; no necesitan base de datos (el pool se sustituye por uno falso) |
 
 El pool se abre sin esperar a la base: la instancia arranca aunque la base esté caída, y cada
@@ -44,6 +45,20 @@ Nombrar los servicios levanta solo esos dos, no el clúster de 3 nodos. En el si
 **Windows:** el gateway se ejecuta en Docker. psycopg asíncrono no funciona con el event loop por
 defecto de Windows (Proactor), así que `uvicorn` directo en Windows no puede conectarse a la base;
 los tests no se ven afectados porque no abren conexiones reales.
+
+## Proveedores
+
+Todo proveedor implementa `Provider` (`app/providers/base.py`): un atributo `name` y
+`async complete(ChatRequest) -> ChatResult`. `ChatRequest` lleva el modelo **real** del proveedor
+y el límite de salida efectivo, que siempre se envía (regla de costo del contrato). Un fallo se
+señala con `ProviderError`, que la cadena de conmutación (#16) captura para pasar al siguiente.
+
+`MockProvider` (pruebas de carga, sin costo):
+
+- Espera `MOCK_LATENCY_MS` y falla con probabilidad `MOCK_ERROR_RATE` (0 nunca, 1 siempre).
+- Tokens deterministas: entrada = ⌈bytes UTF-8 / 4⌉ + 4 por mensaje (siempre por debajo de la
+  estimación del contrato); salida = 50 tokens o el límite si es menor (`finish_reason=length`).
+  La misma petición cuesta siempre lo mismo, así #19 puede cuadrar costos exactos.
 
 ## Dependencias
 
