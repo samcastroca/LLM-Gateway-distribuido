@@ -1,0 +1,71 @@
+# Único archivo de Compose de todo el sistema (ver CLAUDE.md). Cada servicio lo mantiene su
+# responsable; la base y HAProxy están en infra/yugabyte e infra/haproxy.
+name: llm-gateway
+
+x-yugabyte: &yugabyte
+  image: yugabytedb/yugabyte:2025.2.9.1-b3
+  restart: unless-stopped
+  healthcheck:
+    # Sano = el nodo responde una consulta YSQL (exige catálogo y quórum de masters).
+    test: ["CMD-SHELL", "bin/ysqlsh -h $$(hostname) -tAc 'SELECT 1' >/dev/null"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 180s
+    start_interval: 3s
+
+services:
+  # --- Clúster YugabyteDB: 3 nodos, RF3 (issue #3) ---
+  yb-node-1:
+    <<: *yugabyte
+    container_name: yb-node-1
+    hostname: yb-node-1
+    command: ["bash", "/opt/llm-gateway/start-node.sh", "zone1"]
+    volumes:
+      - yb-node-1-data:/home/yugabyte/yb_data
+      - ./infra/yugabyte/start-node.sh:/opt/llm-gateway/start-node.sh:ro
+    ports:
+      - "127.0.0.1:7000:7000" # UI del master
+
+  yb-node-2:
+    <<: *yugabyte
+    container_name: yb-node-2
+    hostname: yb-node-2
+    command: ["bash", "/opt/llm-gateway/start-node.sh", "zone2", "yb-node-1"]
+    depends_on: [yb-node-1]
+    volumes:
+      - yb-node-2-data:/home/yugabyte/yb_data
+      - ./infra/yugabyte/start-node.sh:/opt/llm-gateway/start-node.sh:ro
+    ports:
+      - "127.0.0.1:7001:7000"
+
+  yb-node-3:
+    <<: *yugabyte
+    container_name: yb-node-3
+    hostname: yb-node-3
+    command: ["bash", "/opt/llm-gateway/start-node.sh", "zone3", "yb-node-1", "yb-node-2"]
+    depends_on: [yb-node-2]
+    volumes:
+      - yb-node-3-data:/home/yugabyte/yb_data
+      - ./infra/yugabyte/start-node.sh:/opt/llm-gateway/start-node.sh:ro
+    ports:
+      - "127.0.0.1:7002:7000"
+
+  # --- Nodo único para desarrollo (ADR 0002): docker compose --profile dev up -d yb-dev ---
+  yb-dev:
+    <<: *yugabyte
+    profiles: [dev]
+    container_name: yb-dev
+    hostname: yb-dev
+    command: ["bash", "/opt/llm-gateway/start-node.sh", "dev"]
+    volumes:
+      - yb-dev-data:/home/yugabyte/yb_data
+      - ./infra/yugabyte/start-node.sh:/opt/llm-gateway/start-node.sh:ro
+    ports:
+      - "127.0.0.1:${YB_DEV_PORT:-5434}:5433" # YSQL
+
+volumes:
+  yb-node-1-data:
+  yb-node-2-data:
+  yb-node-3-data:
+  yb-dev-data:
