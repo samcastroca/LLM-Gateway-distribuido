@@ -1,0 +1,60 @@
+# Arquitectura
+
+> Documento vivo. Lo amplía el issue #21 con los diagramas de flujo y distribución de datos;
+> cualquier PR que cambie un componente o el flujo lo actualiza.
+
+## Componentes
+
+| Componente | Función | Responsable |
+|---|---|---|
+| Aplicaciones cliente | Simulan los consumidores; cada equipo usa su propia API key. | — |
+| Nginx | Reparte las peticiones entre las instancias del gateway. | Sam |
+| Gateway (×2) | FastAPI sin estado: autentica, reserva presupuesto, enruta, registra. | Sam |
+| HAProxy | Punto único de entrada a la base; saca de rotación al nodo caído. | Luis |
+| YugabyteDB (3 nodos, RF3) | Equipos, claves, presupuestos, consumo y registros. | Luis |
+| Proveedores | Ollama (local), Gemini (nube, endpoint compatible con OpenAI), mock (carga). | Sam |
+| Dashboard | Streamlit: gasto por equipo, peticiones, latencia y estado del clúster. | Sam (consultas: Luis) |
+
+## Flujo de una petición
+
+```mermaid
+sequenceDiagram
+    participant App
+    participant Nginx
+    participant GW as Gateway
+    participant DB as YugabyteDB (vía HAProxy)
+    participant LLM as Proveedor
+    App->>Nginx: POST /v1/chat/completions (Bearer key)
+    Nginx->>GW: a cualquier instancia
+    GW->>DB: buscar hash(key) en api_keys
+    GW->>DB: UPDATE team_usage ... WHERE spent + est <= budget RETURNING
+    alt 0 filas
+        GW-->>App: 429 presupuesto insuficiente
+    end
+    GW->>LLM: petición (si falla, siguiente proveedor)
+    alt todos fallan
+        GW->>DB: liberar reserva
+        GW-->>App: 502
+    end
+    GW->>DB: BEGIN; ajustar reserva; INSERT request_logs; INSERT request_payloads; COMMIT
+    GW-->>App: respuesta formato OpenAI
+```
+
+## Comportamiento ante fallos
+
+| Falla | Qué pasa | Qué hace el gateway |
+|---|---|---|
+| Cae 1 nodo | Cada tablet conserva 2 de 3 réplicas (mayoría Raft); los líderes del nodo caído se reeligen en segundos. HAProxy lo saca de rotación. | Reintenta con backoff acotado las operaciones afectadas. |
+| Vuelve el nodo | Conserva sus datos por su volumen y se pone al día. | Nada. |
+| Caen 2 nodos | Se pierde la mayoría: no hay escrituras. | Fail closed: 503, nunca aprueba sin registrar. |
+| Falla un proveedor | — | Pasa al siguiente proveedor de la cadena. |
+
+## Distribución de los datos
+
+| Esquema | Dónde | Cómo |
+|---|---|---|
+| Fragmentación horizontal | todas las tablas, en especial `request_logs` | tablets por hash de la PK; los logs por `request_id`, no por equipo |
+| Replicación (espejo) | todo el clúster | RF3 con 3 nodos: cada nodo tiene copia completa; líderes repartidos |
+| Fragmentación vertical | `request_logs` / `request_payloads` | metadatos ligeros separados de los textos del prompt y la respuesta |
+
+El detalle de tablas y sentencias está en [`modelo-datos.md`](modelo-datos.md).

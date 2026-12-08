@@ -1,0 +1,4 @@
+# LF en todo: los scripts y configs se montan en contenedores Linux.
+* text=auto eol=lf
+*.pdf binary
+*.png binary

@@ -1,0 +1,27 @@
+# Secretos
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Resultados de pruebas de carga y fallos (los resúmenes van en docs/pruebas.md)
+loadtest/results/
+scripts/results/
+
+# Datos locales de contenedores
+data/
+volumes/
+
+# Editores y SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,69 @@
+# LLM Gateway distribuido
+
+Plataforma central y tolerante a fallos para el consumo de modelos de lenguaje en una
+organización, construida sobre un clúster multinodo de YugabyteDB en Docker.
+
+Las aplicaciones de cada equipo apuntan al gateway en lugar de al proveedor, cambiando solo la
+`base_url` de su cliente de OpenAI. El gateway autentica al equipo, reserva el costo contra su
+presupuesto, envía la petición al proveedor (con conmutación si falla) y registra el uso. Todo el
+estado vive en un clúster YugabyteDB de 3 nodos con factor de replicación 3, de modo que el
+sistema sigue funcionando con un nodo apagado sin exceder presupuestos ni perder registros.
+
+> **Pregunta problema.** ¿Cómo diseñar un gateway centralizado para el consumo de LLMs cuya capa
+> de datos permanezca disponible ante la caída de un servidor, garantizando al mismo tiempo que
+> ningún equipo exceda su presupuesto y que no se pierda ningún registro de uso?
+
+## Arquitectura
+
+```mermaid
+flowchart TD
+    C[Aplicaciones cliente<br/>API key por equipo] --> N[Nginx]
+    N --> G1[Gateway 1<br/>FastAPI]
+    N --> G2[Gateway 2<br/>FastAPI]
+    G1 --> H[HAProxy]
+    G2 --> H
+    G1 --> P[Proveedores<br/>Ollama · Gemini · Mock]
+    G2 --> P
+    H --> Y1[(yb-node-1)]
+    H --> Y2[(yb-node-2)]
+    H --> Y3[(yb-node-3)]
+    D[Dashboard<br/>Streamlit] --> H
+```
+
+Detalle en [`docs/arquitectura.md`](docs/arquitectura.md), modelo de datos en
+[`docs/modelo-datos.md`](docs/modelo-datos.md) y API en [`docs/contrato-api.md`](docs/contrato-api.md).
+
+## Cómo levantarlo
+
+_Se completa con el issue del clúster (#3) y el del gateway (#5)._
+
+Requisitos: Docker con Compose, [uv](https://docs.astral.sh/uv/), y opcionalmente Ollama.
+
+```bash
+cp .env.example .env    # completar GEMINI_API_KEY si se usa Gemini
+docker compose up -d
+```
+
+## Estado por etapa
+
+| Etapa | Contenido | Estado |
+|---|---|---|
+| 0 · Contratos | modelo de datos y contrato de API acordados | pendiente |
+| 1 · Base | clúster de 3 nodos + HAProxy; esqueleto del gateway y proveedor mock | pendiente |
+| 2 · Modelo y gateway básico | esquema y datos de prueba; API keys y endpoint compatible con OpenAI | pendiente |
+| 3 · Integración | reserva atómica y cierre; reintentos, dos instancias y Nginx | pendiente |
+| 4 · Funcionalidades | consultas y dashboard; Ollama y Gemini con conmutación | pendiente |
+| 5 · Pruebas | fallos de nodos, integridad, carga con Locust | pendiente |
+| 6 · Cierre | documentación, video y ensayos de sustentación | pendiente |
+
+Los issues de cada etapa están en los
+[milestones](https://github.com/samcastroca/congenial-octo-guacamole/milestones).
+
+## Equipo
+
+| Integrante | Frente |
+|---|---|
+| [@LuisCastillo04](https://github.com/LuisCastillo04) | Datos e infraestructura: YugabyteDB, HAProxy, modelo y distribución de datos, pruebas de fallos |
+| [@samcastroca](https://github.com/samcastroca) | Aplicación e IA: gateway FastAPI, proveedores LLM, Nginx, dashboard, pruebas de carga |
+
+Cómo contribuir: [`CONTRIBUTING.md`](CONTRIBUTING.md).

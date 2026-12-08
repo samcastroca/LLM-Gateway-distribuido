@@ -1,0 +1,69 @@
+# LLM Gateway distribuido
+
+Proyecto final de Bases de Datos Distribuidas. Un gateway compatible con la API de OpenAI por el
+que pasan todas las peticiones a LLMs de una organización: autentica a cada equipo, hace cumplir
+su presupuesto, enruta al proveedor (Ollama, Gemini, mock) con conmutación ante fallos y registra
+cada petición. Su estado vive en un clúster YugabyteDB de 3 nodos (RF3) en Docker Compose, y el
+sistema debe seguir operando con un nodo caído **sin sobregasto y sin perder registros**.
+
+La especificación es [el informe](docs/informe/Informe_LLM_Gateway_Distribuido.pdf). Ante una duda
+de alcance, manda el informe; si el equipo se aparta de él, queda un ADR en [`docs/adr/`](docs/adr/).
+
+## Mapa del repositorio
+
+| Ruta | Qué va | Responsable |
+|---|---|---|
+| `infra/yugabyte`, `infra/haproxy`, `db/`, `scripts/` | clúster, balanceo de la base, esquema, consultas, pruebas de fallos e integridad | @LuisCastillo04 (datos e infra) |
+| `gateway/`, `dashboard/`, `loadtest/`, `infra/nginx` | FastAPI, proveedores, Streamlit, Locust, balanceo del gateway | @samcastroca (aplicación e IA) |
+| `docs/` | contratos, arquitectura, ADRs, pruebas, sustentación | ambos |
+| `docker-compose.yml` | único archivo de Compose de todo el sistema | ambos (cada uno su servicio) |
+
+Los contratos entre frentes son [`docs/modelo-datos.md`](docs/modelo-datos.md) (tablas y SQL) y
+[`docs/contrato-api.md`](docs/contrato-api.md) (endpoints y errores). Código que los contradiga se
+corrige, o se cambia el contrato primero en un PR que apruebe el otro integrante.
+
+## Invariantes
+
+Son la respuesta a la pregunta problema y lo que se defiende en la sustentación:
+
+- **Reserva atómica**: el saldo se verifica y descuenta en una sola sentencia condicional
+  (`UPDATE ... WHERE spent + :costo <= budget RETURNING`). Cero filas actualizadas → 429.
+- **Cierre en una transacción**: ajuste de la reserva + `request_logs` + `request_payloads` juntos.
+  Si todos los proveedores fallan, la reserva se libera.
+- **Gateway sin estado**: presupuestos, consumo y claves viven solo en la base.
+- **Fail closed**: sin quórum o sin poder registrar el gasto, el gateway responde 503.
+- **API keys**: se guarda solo su hash SHA-256.
+- **Sharding**: `request_logs` y `request_payloads` llevan PK hash por `request_id`; el equipo va
+  en una columna aparte, para repartir la carga de un equipo con mucho tráfico.
+- Respuestas completas, sin streaming (`stream=true` → 400).
+
+## Comandos
+
+Se agregan aquí cuando el issue que los crea se fusiona.
+
+- Python: `uv` con un `pyproject.toml` por servicio; dentro del servicio, `uv run pytest` y
+  `uv run ruff check . && uv run ruff format --check .`.
+- En Windows: `PYTHONUTF8=1 python ...` (con `python`, no `python3`).
+
+## Cómo se trabaja
+
+El detalle está en [`CONTRIBUTING.md`](CONTRIBUTING.md); lo esencial:
+
+- Cada cambio nace de un issue. Rama `tipo/<n-issue>-slug` (`feat/12-reserva-gateway`),
+  Conventional Commits en español, sin `Co-Authored-By`.
+- PR a `main` con `Closes #n`, la evidencia de cada criterio de aceptación (salida de comandos) y
+  la aprobación del otro integrante. `main` está protegida.
+- Al revisar, el revisor debe poder explicar el cambio: la sustentación vale el 50 % y cada
+  integrante defiende también el frente que no escribió.
+
+## Documentación viva
+
+La documentación se actualiza en el **mismo PR** que cambia el comportamiento:
+
+- Cambia un comando, variable de entorno, puerto o servicio → `README.md`, `.env.example` y la
+  sección Comandos de este archivo.
+- Cambia una tabla, columna o sentencia → `docs/modelo-datos.md`.
+- Cambia un endpoint, campo o código de error → `docs/contrato-api.md`.
+- Una decisión de diseño nueva o un desvío del informe → un ADR nuevo en `docs/adr/`.
+- Al cerrar cada etapa: correr la skill `update-docs` y marcar la etapa en la tabla de estado del
+  `README.md`.

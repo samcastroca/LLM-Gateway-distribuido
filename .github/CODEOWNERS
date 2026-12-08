@@ -1,0 +1,13 @@
+# El responsable de cada carpeta recibe la solicitud de revisión automáticamente.
+# Igual se requiere la aprobación del otro integrante para fusionar.
+
+/infra/yugabyte/  @LuisCastillo04
+/infra/haproxy/   @LuisCastillo04
+/db/              @LuisCastillo04
+/scripts/         @LuisCastillo04
+
+/gateway/         @samcastroca
+/dashboard/       @samcastroca
+/loadtest/        @samcastroca
+/infra/nginx/     @samcastroca
+/.github/         @samcastroca

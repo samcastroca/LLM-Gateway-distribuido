@@ -1,0 +1,26 @@
+# Sustentación
+
+> La sustentación vale el 50 % de la nota y evalúa explicar el flujo de datos y la arquitectura.
+> Ambos integrantes deben dominar el sistema completo. Se completa en la Etapa 6 (#22, #23).
+
+## Guion de la demo en vivo
+
+_Lo escribe #22, siguiendo el escenario de [`pruebas.md`](pruebas.md)._
+
+## Preguntas de ensayo
+
+Cada uno debe poder responder las del frente que **no** desarrolló. Se agregan durante todo el
+proyecto, cada vez que una revisión de PR deja una duda.
+
+- ¿Por qué la reserva no puede ser un `SELECT` seguido de un `UPDATE`?
+- ¿Qué pasa con una tablet cuyo líder estaba en el nodo que se apagó?
+- ¿Por qué el sistema es CP y no AP? ¿Qué ve un cliente cuando caen dos nodos?
+- ¿Por qué `request_logs` se fragmenta por `request_id` y no por equipo?
+- ¿Qué gana la fragmentación vertical `request_logs` / `request_payloads`?
+- ¿Qué hace HAProxy que el driver no haga solo?
+
+## Registro de ensayos
+
+| Fecha | Quién explicó qué | Dudas que quedaron |
+|---|---|---|
+| | | |

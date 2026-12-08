@@ -1,0 +1,37 @@
+name: Tarea
+description: Trabajo de una etapa del proyecto, con criterios de aceptación verificables.
+body:
+  - type: textarea
+    id: contexto
+    attributes:
+      label: Contexto
+      description: Por qué existe la tarea y qué sección del informe la origina.
+    validations:
+      required: true
+  - type: textarea
+    id: que-hacer
+    attributes:
+      label: Qué hacer
+    validations:
+      required: true
+  - type: textarea
+    id: fuera
+    attributes:
+      label: Fuera de alcance
+  - type: textarea
+    id: criterios
+    attributes:
+      label: Criterios de aceptación
+      description: Checkboxes demostrables con un comando, test o captura.
+      value: "- [ ] "
+    validations:
+      required: true
+  - type: textarea
+    id: dependencias
+    attributes:
+      label: Dependencias
+      value: "Depende de #"
+  - type: textarea
+    id: docs
+    attributes:
+      label: Documentación a actualizar
