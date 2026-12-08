@@ -86,6 +86,8 @@ Se agregan aquí cuando el issue que los crea se fusiona.
 - Carga (#20), con el sistema levantado: `uv run escenario.py` dentro de `loadtest/` (Locust por Nginx,
   `yb-node-2` apagado de t=40 a t=80, integridad al final; `--sin-fallo`, `--equipo`). Resultados en
   `loadtest/results/<fecha>/resumen.md`.
+- Demo (#22): guion paso a paso y plan B en `docs/sustentacion.md`; video de respaldo en el release
+  `demo-2026-12-08`. Antes de la demo, `docker compose down -v` y desde cero (la demo gasta el US$1).
 - Dashboard (#17): `uv run pytest` en `dashboard/`; `DASHBOARD_TEST_DB_PORT=15433 uv run pytest` también
   contra el clúster. Usa `db/queries/dashboard/` tal cual (sin SQL propio). Detalle en `dashboard/README.md`.
 
