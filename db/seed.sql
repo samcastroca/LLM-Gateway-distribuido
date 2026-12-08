@@ -30,8 +30,9 @@ ON CONFLICT (team_id, period) DO NOTHING;
 -- usan exactamente estos nombres. Aquí sí se actualiza: el seed es la fuente de los precios.
 -- Un precio se cambia sin tráfico (ver model_prices en el contrato).
 --   mock    precio ficticio de un modelo de nube, en números redondos: 1 token de entrada vale
---           US$0.000001 y uno de salida US$0.00001. Con el límite de salida por defecto (512),
---           cada reserva retiene unos US$0.005, y US$1 se agota con cientos de peticiones.
+--           US$0.000001 y uno de salida US$0.00001. Una respuesta del mock (50 tokens de
+--           salida) cuesta unos US$0.0005, así que US$1 alcanza para unas 2 000. Con el límite
+--           de salida por defecto (512), cada reserva retiene unos US$0.005.
 --   ollama  modelo local: no cuesta nada.
 --   gemini  precio estándar publicado en ai.google.dev/gemini-api/docs/pricing (diciembre de
 --           2026). La salida incluye los tokens de razonamiento. El nivel gratuito no cobra,

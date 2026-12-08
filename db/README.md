@@ -50,7 +50,7 @@ También es idempotente, y se aplica en una sola transacción. Qué deja:
 
 | Modelo | Entrada (USD por millón) | Salida (USD por millón) | Por qué |
 |---|---|---|---|
-| `mock-1` | 1 | 10 | Ficticio, en números redondos para calcular a mano. Con el límite de salida por defecto (512 tokens), cada reserva retiene unos US$0.005, así que US$1 se agota con cientos de peticiones. |
+| `mock-1` | 1 | 10 | Ficticio, en números redondos para calcular a mano. Una respuesta del mock (50 tokens de salida) cuesta unos US$0.0005, así que el US$1 de `herramientas-internas` alcanza para unas 2 000. Con el límite de salida por defecto (512), cada reserva retiene unos US$0.005: caben unas 190 abiertas a la vez. |
 | `llama3.2:1b` | 0 | 0 | Corre en local, sin costo. Es chico (1.3 GB) para convivir con el clúster en un equipo. |
 | `gemini-3.5-flash-lite` | 0.30 | 2.50 | Precio estándar publicado (diciembre de 2026), con los tokens de razonamiento incluidos en la salida. Es estable, tiene nivel gratuito y no tiene fecha de retiro. |
 
