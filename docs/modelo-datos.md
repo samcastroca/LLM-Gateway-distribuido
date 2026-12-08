@@ -288,6 +288,23 @@ WHERE  key_hash = %(key_hash)s
   AND  status   = 'active';
 ```
 
+### Precio del modelo
+
+Antes de reservar, el gateway lee el precio de cada modelo real que puede responder (#12; con la
+cadena de #16, uno por eslabón). Usa esos mismos precios para estimar la reserva y para el costo
+real del cierre: un cambio de precio en medio de una petición no la afecta.
+
+```sql
+/*+ IndexScan(model_prices model_prices_pkey) */
+SELECT input_usd_per_mtok, output_usd_per_mtok
+FROM   model_prices
+WHERE  provider = %(provider)s
+  AND  model    = %(model)s;
+```
+
+Sin fila es un error de configuración (el alias apunta a un modelo sin precio): el gateway no
+reserva ni llama al proveedor.
+
 ### 2. Reserva atómica
 
 Una sola sentencia: el `UPDATE` condicional del informe, y en la misma sentencia el registro de la
@@ -428,6 +445,7 @@ diminutas que con miles de filas:
 | Sentencia | Lecturas | Escrituras |
 |---|---|---|
 | autenticación | `api_keys_pkey`, 1 fila | — |
+| precio del modelo | `model_prices_pkey`, 1 fila | — |
 | abrir período | `teams_pkey`, 1 fila | `team_usage` |
 | reserva | `team_usage_pkey`, 1 fila | `team_usage`, `request_logs` y su índice |
 | rechazo | — | `request_logs` y su índice |

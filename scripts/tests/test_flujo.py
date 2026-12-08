@@ -23,6 +23,7 @@ RAIZ = Path(__file__).resolve().parents[2]
 CONTRATO = (RAIZ / "docs" / "modelo-datos.md").read_text(encoding="utf-8")
 SECCIONES = {
     "authenticate": ("1. Autenticación", 0),
+    "model_price": ("Precio del modelo", 0),
     "reserve": ("2. Reserva atómica", 0),
     "open_period": ("2b. Abrir el período", 0),
     "reject": ("2c. Rechazo por presupuesto (429)", 0),

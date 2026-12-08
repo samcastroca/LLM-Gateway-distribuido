@@ -1,13 +1,15 @@
 import uuid
+from decimal import Decimal
 
 import openai
 import pytest
-from conftest import FakePool
+from conftest import FakeLedger, FakePool
 from fastapi.testclient import TestClient
 
 from app.auth import require_team
 from app.config import Settings, get_settings
 from app.db import get_pool
+from app.ledger import get_ledger
 from app.main import app
 from app.providers import MockProvider
 from app.providers.mock import COMPLETION_TOKENS
@@ -34,9 +36,12 @@ def failing_client():
     yield from make_client(MockProvider(0, 1.0))
 
 
-def make_client(mock: MockProvider):
+def make_client(mock: MockProvider, ledger: FakeLedger | None = None):
     # La autenticación real tiene sus propios tests (test_auth.py); aquí se da por resuelta.
+    # La base se sustituye por un ledger en memoria; el flujo real está en test_flujo_db.py.
+    ledger = ledger or FakeLedger()
     app.dependency_overrides[require_team] = lambda: TEAM_ID
+    app.dependency_overrides[get_ledger] = lambda: ledger
     app.dependency_overrides[get_settings] = lambda: SETTINGS
     app.dependency_overrides[get_providers] = lambda: {"mock": mock}
     yield TestClient(app)  # sin `with`: no corre el lifespan ni se abre un pool real
@@ -165,6 +170,37 @@ def test_proveedor_falla_502(failing_client):
     error = assert_error(response, 502, "all_providers_failed", None)
     assert error["type"] == "api_error"
     assert "x-should-retry" not in response.headers
+
+
+def test_presupuesto_insuficiente_429():
+    ledger = FakeLedger(budget="0.000001")
+    for test_client in make_client(MockProvider(0, 0.0), ledger):
+        response = test_client.post("/v1/chat/completions", json=body(), headers=HEADERS)
+    error = assert_error(response, 429, "budget_exceeded", None)
+    assert error["type"] == "insufficient_quota"
+    assert response.headers["x-should-retry"] == "false"
+    assert ledger.spent == 0
+    assert list(ledger.logs.values()) == ["rejected_budget"]
+
+
+def test_exito_cobra_el_costo_real_y_cierra():
+    ledger = FakeLedger()
+    for test_client in make_client(MockProvider(0, 0.0), ledger):
+        response = test_client.post("/v1/chat/completions", json=body(), headers=HEADERS)
+    usage = response.json()["usage"]
+    # mock-1: US$1 por millón de entrada y US$10 por millón de salida.
+    expected = (Decimal(usage["prompt_tokens"]) + 10 * usage["completion_tokens"]) / 1_000_000
+    assert ledger.spent == expected
+    request_id = uuid.UUID(response.headers["X-Request-Id"])
+    assert ledger.logs == {request_id: "success"}
+
+
+def test_proveedor_falla_libera_la_reserva():
+    ledger = FakeLedger()
+    for test_client in make_client(MockProvider(0, 1.0), ledger):
+        test_client.post("/v1/chat/completions", json=body(), headers=HEADERS)
+    assert ledger.spent == 0
+    assert list(ledger.logs.values()) == ["provider_error"]
 
 
 def test_models_lista_los_alias(client):

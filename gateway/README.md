@@ -16,7 +16,10 @@ Contrato en [`docs/contrato-api.md`](../docs/contrato-api.md).
 | `app/schemas.py` | cuerpo aceptado de `/v1/chat/completions` (campos desconocidos se ignoran) |
 | `app/aliases.py` | alias lógicos → (proveedor, modelo real); por ahora solo `mock` → `mock-1` |
 | `app/providers/` | interfaz `Provider` y proveedores (por ahora, `MockProvider`) |
-| `tests/` | pytest; no necesitan base de datos (el pool se sustituye por uno falso) |
+| `app/sql.py` | carga `db/queries/*.sql`, la única fuente del SQL (en la imagen se copia junto a `gateway/`) |
+| `app/billing.py` | regla de costo del contrato con `Decimal`: estimación (cota superior) y costo real |
+| `app/ledger.py` | reserva, cierre y liberación contra la base; un error de base → 503 |
+| `tests/` | pytest; los unitarios usan un pool y un ledger falsos; `test_flujo_db.py` usa YugabyteDB real |
 
 El pool se abre sin esperar a la base: la instancia arranca aunque la base esté caída, y cada
 petición decide. `/health` responde 503 en `DB_CONNECT_TIMEOUT` segundos (2 por defecto) si la base
@@ -28,12 +31,15 @@ Requiere [uv](https://docs.astral.sh/uv/). Desde `gateway/`:
 
 ```bash
 uv sync                       # crea .venv con las dependencias del lockfile
-uv run pytest                 # tests
+uv run pytest                 # tests unitarios (los de integración se omiten)
+GATEWAY_TEST_DB_PORT=5434 uv run pytest   # también los de integración, con yb-dev levantado
 uv run ruff check . && uv run ruff format --check .
 uv add <paquete>              # nueva dependencia (actualiza pyproject.toml y uv.lock)
 ```
 
-El CI (`.github/workflows/ci.yml`) corre lo mismo en cada PR.
+El CI (`.github/workflows/ci.yml`) corre lo mismo en cada PR (sin base: omite los de integración).
+Los de integración crean una base propia por test, con `db/schema.sql` y `db/seed.sql`, y la
+borran al terminar; nunca tocan la del sistema.
 
 ## Levantarlo con la base de desarrollo
 
@@ -57,8 +63,23 @@ Siguen [`docs/contrato-api.md`](../docs/contrato-api.md). Orden de validación d
 `/v1/chat/completions`: autenticación (401) → esquema del cuerpo (400 `invalid_request`, nunca el 422
 de FastAPI) → `stream`, `n` y `tools` (400) → límite de salida (400 `max_tokens_too_large`) → alias
 (404). El límite efectivo (`max_completion_tokens` → `max_tokens` → `DEFAULT_MAX_TOKENS`) se envía
-siempre al proveedor. Si el proveedor falla → 502 `all_providers_failed`. La reserva de presupuesto y
-el registro llegan en #12.
+siempre al proveedor.
+
+## Presupuesto y registro
+
+Pasos 2–4 del flujo (`docs/modelo-datos.md`), con las sentencias de `db/queries/` tal cual:
+
+1. Precio del modelo real (`model_price.sql`), **una vez**: sirve para estimar y para cobrar, así un
+   cambio de precio en medio de la petición no rompe la cota superior.
+2. Estimación (`billing.estimate_cost`) y reserva atómica (`reserve.sql`). Sin fila: se abre el mes
+   (`open_period.sql`) y se reintenta una vez; si sigue sin fila, `reject.sql` → 429 `budget_exceeded`.
+3. Proveedor. Si falla → `release.sql` (devuelve la reserva, log `provider_error`) → 502.
+4. Cierre en **una transacción** (`settle.sql` + `settle_payload.sql`): log `success`, `spent` ajustado
+   al costo real y los textos en `request_payloads` → 200.
+
+El pool trabaja en `autocommit`: la reserva queda confirmada antes de llamar al proveedor. Un error
+de base en cualquier paso → 503 (fail closed); si ocurre en el cierre, la reserva queda retenida en
+`reserved`. Los reintentos con backoff son #13.
 
 `tests/test_v1.py` incluye una prueba con el **SDK real de OpenAI** sobre el `TestClient` (ambos usan
 `httpx2`), así la compatibilidad se comprueba en cada PR sin red.

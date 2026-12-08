@@ -41,3 +41,38 @@ class FakePool:
     @asynccontextmanager
     async def connection(self, timeout: float | None = None):
         yield FakeConnection(self)
+
+
+class FakeLedger:
+    """Ledger en memoria para los tests del endpoint sin base de datos.
+
+    Un solo equipo con `budget`; las reservas abiertas suman a `spent` como en la base."""
+
+    def __init__(self, budget: str = "1", price=None):
+        from decimal import Decimal
+
+        from app.billing import Price
+
+        self.budget = Decimal(budget)
+        self.spent = Decimal(0)
+        self.price_value = price or Price(Decimal("1"), Decimal("10"))  # mock-1 del seed
+        self.logs: dict = {}  # request_id -> estado
+
+    async def price(self, provider, model):
+        return self.price_value
+
+    async def reserve(self, r, latency_ms):
+        if self.spent + r.estimated_cost > self.budget:
+            self.logs[r.request_id] = "rejected_budget"
+            return False
+        self.spent += r.estimated_cost
+        self.logs[r.request_id] = "reserved"
+        return True
+
+    async def settle(self, r, *, cost, **_):
+        self.spent += cost - r.estimated_cost
+        self.logs[r.request_id] = "success"
+
+    async def release(self, r, **_):
+        self.spent -= r.estimated_cost
+        self.logs[r.request_id] = "provider_error"

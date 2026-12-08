@@ -8,9 +8,10 @@ from conftest import FakePool
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from app.auth import AUTH_SQL, hash_api_key, require_team
+from app.auth import hash_api_key, require_team
 from app.db import get_pool
 from app.errors import configure_api
+from app.sql import SQL
 
 TEAM_ID = uuid.UUID("11111111-2222-3333-4444-555555555555")
 KEY = "llmgw_clave-secreta-de-prueba"
@@ -62,7 +63,7 @@ def test_clave_inexistente_401():
 
 def test_clave_revocada_401():
     # La consulta del contrato solo devuelve claves activas: una revocada no trae fila.
-    assert "status   = 'active'" in AUTH_SQL
+    assert "status   = 'active'" in SQL["authenticate"]
     pool = FakePool(row=None)
     response = make_client(pool).get("/protegida", headers={"Authorization": f"Bearer {KEY}"})
     assert_invalid_api_key(response)
@@ -73,7 +74,7 @@ def test_clave_valida_devuelve_el_equipo_y_consulta_solo_el_hash():
     response = make_client(pool).get("/protegida", headers={"Authorization": f"bearer {KEY}"})
     assert response.status_code == 200
     assert response.json() == {"team_id": str(TEAM_ID)}
-    assert pool.executed == [(AUTH_SQL, {"key_hash": hash_api_key(KEY)})]
+    assert pool.executed == [(SQL["authenticate"], {"key_hash": hash_api_key(KEY)})]
     assert KEY not in str(pool.executed)
 
 
